@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {SEAT_HOME_COORDS,TRACK_LENGTH} from '../uniludo/constants.ts';
-import {applyMove,createInitialMatch,getActivePlayer,getLegalMoves,getPawnCoords,rollDice} from '../uniludo/rules.ts';
+import {SEAT_HOME_COORDS,SEAT_START_INDICES,TRACK_LENGTH} from '../uniludo/constants.ts';
+import {applyMove,chooseBotMove,createInitialMatch,getActivePlayer,getLegalMoves,getPawnCoords,rollDice} from '../uniludo/rules.ts';
 
 const initial=createInitialMatch({playerCount:4,ruleMode:'student',humanTeam:'optimization',vsBots:false});
 let state=initial;
@@ -30,6 +30,31 @@ assert.equal(six.nextState.phase,'awaiting_roll');
 const winningRoll=rollDice(six.nextState,1);
 assert.equal(winningRoll.legalMoves.length,1);
 assert.equal(applyMove(winningRoll.nextState,winningRoll.legalMoves[0]).nextState.winnerId,0);
+
+for (const defender of initial.players) {
+  const attacker = (defender.id + 1) % initial.players.length;
+  const target = (SEAT_START_INDICES[defender.id] - SEAT_START_INDICES[attacker] + TRACK_LENGTH) % TRACK_LENGTH;
+  const defended = {...initial, opening: false, activePlayerIndex: attacker, pawns: initial.pawns.map(pawn => {
+    if (pawn.pawnIndex !== 0) return pawn;
+    if (pawn.playerId === defender.id) return {...pawn, progress: 0};
+    if (pawn.playerId === attacker) return {...pawn, progress: target - 3};
+    return pawn;
+  })};
+  assert.deepEqual(getLegalMoves(defended, attacker, 3), []);
+  assert.equal(chooseBotMove(defended, attacker, 3), null);
+  const passed = rollDice(defended, 3);
+  assert.equal(passed.autoPassed, true);
+  assert.notEqual(getActivePlayer(passed.nextState).id, attacker);
+  assert.equal(getLegalMoves(defended, attacker, 4)[0].toProgress, target + 1);
+  assert.equal(getLegalMoves(defended, defender.id, 1)[0].toProgress, 1);
+  const otherPawn = {...defended, pawns: defended.pawns.map(pawn => pawn.playerId === attacker && pawn.pawnIndex === 1
+    ? {...pawn, progress: 1} : pawn)};
+  assert.deepEqual(getLegalMoves(otherPawn, attacker, 3).map(move => move.pawnId), [`p${attacker}_pawn1`]);
+  const vacated = {...defended, pawns: defended.pawns.map(pawn => pawn.playerId === defender.id && pawn.progress === 0
+    ? {...pawn, progress: 1} : pawn)};
+  assert.equal(getLegalMoves(vacated, attacker, 3)[0].toProgress, target);
+  assert.deepEqual(getLegalMoves(vacated, attacker, 4)[0].capturedPawnIds, [`p${defender.id}_pawn0`]);
+}
 
 for (const player of initial.players) {
   for (let progress=-1;progress<TRACK_LENGTH+4;progress++) {

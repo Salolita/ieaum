@@ -99,6 +99,7 @@ export declare function getGraduatedCount(pawns: PawnState[], playerId: number):
  * - Dorm exit requires a 6 (progress -1 -> 0).
  * - Cannot overshoot MAX_PROGRESS (43).
  * - Cannot land on a cell already occupied by your own pawn (both track & home lane).
+ * - Cannot land on a rival's pawn while it occupies its own starting square.
  * - Landing on an opponent on a non-safe track cell captures them.
  */
 export declare function getLegalMoves(state: MatchState, playerId: number, diceValue: number): LegalMove[];

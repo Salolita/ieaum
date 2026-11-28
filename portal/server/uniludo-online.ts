@@ -37,6 +37,12 @@ function transition(state: MatchState, revision: number, pawnId?: unknown, autom
   const active = getActivePlayer(state);
   const move = automatic ? chooseBotMove(state,active.id,state.diceValue)
     : getLegalMoves(state,active.id,state.diceValue).find(candidate => candidate.pawnId === pawnId);
+  if (!move && automatic) {
+    // A saved roll may have lost its last legal move after a rules update. Resolve that die without rolling again.
+    const consecutiveSixes = Math.max(0, state.consecutiveSixes - Number(state.diceValue === 6));
+    const roll = rollDice({...state, phase:'awaiting_roll', consecutiveSixes}, state.diceValue);
+    return {state:roll.nextState,animationMs:0};
+  }
   if (!move) return null;
   const result = applyMove(state,move,random);
   const from = getPawnCoords(state.pawns.find(pawn => pawn.id === move.pawnId)!);

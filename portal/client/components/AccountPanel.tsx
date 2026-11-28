@@ -34,14 +34,15 @@ export function AccountPanel({ account, onLogout, managingQuizzes = false }: { a
       <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1" onClick={logout}>خروج</button>
     </div>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}
-    {isStudent ? <>
+    <div className="account-profile-details">
       <p>{account.first_name} {account.last_name} · <bdi>{account.username}</bdi></p>
-      <p>اتصال به ربات تلگرام · {account.telegramConnected ? 'متصل' : <a className="underline" href={botLogin}>اتصال حساب</a>}</p>
-    </> : <div className="account-profile-details">
-      <p>{account.first_name} {account.last_name} · <bdi>{account.username}</bdi></p>
-      <p>اتصال به ربات تلگرام · {account.telegramConnected ? 'متصل' : <a className="underline" href={botLogin}>اتصال حساب</a>}</p>
+      <p className="account-telegram">
+        <span>وضعیت اتصال به ربات تلگرام</span>
+        <strong className="account-telegram-status" data-connected={account.telegramConnected}>{account.telegramConnected ? 'متصل' : 'متصل نیست'}</strong>
+        {!account.telegramConnected && <a className="underline" href={botLogin}>اتصال حساب</a>}
+      </p>
       {managingQuizzes && <a className="underline" href="/panel/">بازگشت به نمایهٔ من</a>}
-    </div>}
+    </div>
     <QuizPanel role={managingQuizzes ? 'teacher' : account.role} management={managingQuizzes} />
   </section>;
 }

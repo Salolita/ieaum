@@ -124,6 +124,11 @@ export function isCampusEventIndex(trackIndex: number, ruleMode: RuleMode): bool
   return ruleMode === 'student' && CAMPUS_EVENT_INDICES.includes(trackIndex);
 }
 
+function isOccupiedEnemyExit(pawns: PawnState[], playerId: number, trackIndex: number): boolean {
+  return SEAT_START_INDICES.includes(trackIndex) && pawns.some(pawn => pawn.playerId !== playerId &&
+    pawn.progress === 0 && SEAT_START_INDICES[pawn.playerId] === trackIndex);
+}
+
 /**
  * Builds seat-ordered players so Human is always at Seat 0 (Bottom-Left) with their chosen faculty.
  * For 2 players, opponent sits diagonally opposite at Seat 2 (Top-Right).
@@ -217,6 +222,7 @@ export function getGraduatedCount(pawns: PawnState[], playerId: number): number 
  * - Dorm exit requires a 6 (progress -1 -> 0).
  * - Cannot overshoot MAX_PROGRESS (43).
  * - Cannot land on a cell already occupied by your own pawn (both track & home lane).
+ * - Cannot land on a rival's pawn while it occupies its own starting square.
  * - Landing on an opponent on a non-safe track cell captures them.
  */
 export function getLegalMoves(
@@ -264,6 +270,7 @@ export function getLegalMoves(
 
     if (targetProgress < TRACK_LENGTH) {
       const targetTrackIdx = getGlobalTrackIndex(playerId, targetProgress)!;
+      if (isOccupiedEnemyExit(state.pawns, playerId, targetTrackIdx)) continue;
       landsOnSafeTile = isSafeTrackIndex(targetTrackIdx);
       triggersEventTile = isCampusEventIndex(targetTrackIdx, state.config.ruleMode);
 
@@ -433,11 +440,11 @@ export function applyMove(
       const blockedBySelf = updatedPawns.some(
         (other) => other.id !== currentPawn.id && other.playerId === currentPawn.playerId && other.progress === adjusted
       );
-      if (!blockedBySelf && adjusted !== currentPawn.progress) {
+      const adjTrackIdx = getGlobalTrackIndex(currentPawn.playerId, adjusted)!;
+      if (!blockedBySelf && adjusted !== currentPawn.progress && !isOccupiedEnemyExit(updatedPawns, currentPawn.playerId, adjTrackIdx)) {
         const extraPath = buildMovePath(currentPawn, adjusted);
         pathCoords.push(...extraPath);
 
-        const adjTrackIdx = getGlobalTrackIndex(currentPawn.playerId, adjusted)!;
         const adjSafe = isSafeTrackIndex(adjTrackIdx);
 
         updatedPawns = updatedPawns.map((p) => {

@@ -6,8 +6,12 @@
 .panel-admin { width: min(100%,48rem); margin: 0 auto 1.3rem; }
 .panel-admin hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 0 .85rem; }
 .panel-admin .panel-services { margin-block: 0; }
-.quiz-management .account-profile-details { display: grid; gap: .4rem; line-height: 1.85; }
+.account-profile-details { display: grid; gap: var(--account-gap); line-height: 1.85; }
+.quiz-management .account-profile-details { gap: .4rem; }
 .quiz-management .account-profile-details a { justify-self: start; }
+.account-telegram { display: flex; align-items: center; gap: .4rem .7rem; flex-wrap: wrap; }
+.account-telegram-status { border: 1px solid var(--line); border-radius: 999px; padding-inline: .65rem; font-size: .875rem; }
+.account-telegram-status[data-connected='true'] { color: #90e7bc; border-color: #38725a; background: #18332a; }
 .panel-services { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: 0 auto 1.3rem; max-width: 48rem; }
 .panel-services a, .panel-services button { display: grid; place-items: center; min-block-size: 44px; text-align: center; padding: .35rem; border: 1px solid var(--line); border-radius: 9px; color: var(--white); background: var(--panel); cursor: pointer; }
 .panel-services a:hover, .panel-services button:hover { color: var(--lavender); border-color: var(--lavender); }

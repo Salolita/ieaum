@@ -33,6 +33,9 @@ function isSafeTrackIndex(trackIndex) {
 function isCampusEventIndex(trackIndex, ruleMode) {
   return ruleMode === "student" && CAMPUS_EVENT_INDICES.includes(trackIndex);
 }
+function isOccupiedEnemyExit(pawns, playerId, trackIndex) {
+  return SEAT_START_INDICES.includes(trackIndex) && pawns.some((pawn) => pawn.playerId !== playerId && pawn.progress === 0 && SEAT_START_INDICES[pawn.playerId] === trackIndex);
+}
 function createInitialMatch(config, customHumanName) {
   const chosenFaculty = config.humanTeam;
   const remainingFaculties = TEAM_ORDER.filter((f) => f !== chosenFaculty);
@@ -130,6 +133,7 @@ function getLegalMoves(state, playerId, diceValue) {
     let landsOnSafeTile = false;
     if (targetProgress < TRACK_LENGTH) {
       const targetTrackIdx = getGlobalTrackIndex(playerId, targetProgress);
+      if (isOccupiedEnemyExit(state.pawns, playerId, targetTrackIdx)) continue;
       landsOnSafeTile = isSafeTrackIndex(targetTrackIdx);
       triggersEventTile = isCampusEventIndex(targetTrackIdx, state.config.ruleMode);
       if (!landsOnSafeTile) {
@@ -253,10 +257,10 @@ function applyMove(state, move, rng = Math.random) {
       const blockedBySelf = updatedPawns.some(
         (other) => other.id !== currentPawn.id && other.playerId === currentPawn.playerId && other.progress === adjusted
       );
-      if (!blockedBySelf && adjusted !== currentPawn.progress) {
+      const adjTrackIdx = getGlobalTrackIndex(currentPawn.playerId, adjusted);
+      if (!blockedBySelf && adjusted !== currentPawn.progress && !isOccupiedEnemyExit(updatedPawns, currentPawn.playerId, adjTrackIdx)) {
         const extraPath = buildMovePath(currentPawn, adjusted);
         pathCoords.push(...extraPath);
-        const adjTrackIdx = getGlobalTrackIndex(currentPawn.playerId, adjusted);
         const adjSafe = isSafeTrackIndex(adjTrackIdx);
         updatedPawns = updatedPawns.map((p) => {
           if (p.id === currentPawn.id) {

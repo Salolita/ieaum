@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { prepareCover, prepareSlides } from './documents';
 import { onPageHidden } from '../portal/client/utils/page-presence';
@@ -334,6 +334,8 @@ function Builder() {
 function Slide({ page, access }: { page: number; access: Access }) {
   const [src, setSrc] = useState('');
   const [error, setError] = useState('');
+  const zoomDialog = useRef<HTMLDialogElement>(null);
+  const zoomSurface = useRef<HTMLDivElement>(null);
   const { id, s, key } = access;
   useEffect(() => {
     const controller = new AbortController();
@@ -345,7 +347,45 @@ function Slide({ page, access }: { page: number; access: Access }) {
     }).catch((error) => { if (!controller.signal.aborted) setError(message(error)); });
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
   }, [id, s, key, page]);
-  return error ? <p role="alert">{error}</p> : src ? <figure><img src={src} alt={`اسلاید ${fa.format(page)}`} /></figure> : <p role="status">در حال دریافت اسلاید…</p>;
+  useEffect(() => {
+    const dialog = zoomDialog.current!;
+    const surface = zoomSurface.current!;
+    let usedFullscreen = false;
+    function syncFullscreen() {
+      if (document.fullscreenElement === surface) usedFullscreen = true;
+      else if (usedFullscreen) {
+        usedFullscreen = false;
+        if (dialog.open) dialog.close();
+      }
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  function openZoom() {
+    const dialog = zoomDialog.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    if (document.fullscreenEnabled) void zoomSurface.current?.requestFullscreen?.().catch(() => {});
+  }
+
+  const alt = `اسلاید ${fa.format(page)}`;
+  const slide = error ? <p role="alert">{error}</p> : src
+    ? <img src={src} alt={alt} /> : <p role="status">در حال دریافت اسلاید…</p>;
+  return <>
+    <figure className="slide-preview">
+      {src && <button type="button" className="secondary" onClick={openZoom}>تمام‌صفحه کردن اسلاید</button>}
+      {slide}
+    </figure>
+    <dialog className="slide-zoom-dialog" ref={zoomDialog} aria-label="نمای تمام‌صفحهٔ اسلاید" onClose={() => {
+      if (document.fullscreenElement && document.fullscreenElement === zoomSurface.current) void document.exitFullscreen().catch(() => {});
+    }}>
+      <div className="slide-zoom-surface" ref={zoomSurface}>
+        <button type="button" className="secondary" onClick={() => zoomDialog.current?.close()}>خروج از تمام‌صفحه</button>
+        <div className="slide-zoom-image">{slide}</div>
+      </div>
+    </dialog>
+  </>;
 }
 
 function rankingCsv(rows: NonNullable<RoomView['ranking']>) {
