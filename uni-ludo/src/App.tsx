@@ -8,6 +8,7 @@ import {
   createInitialMatch,
   GameConfig,
   getActivePlayer,
+  getPawnCoords,
   getLegalMoves,
   LegalMove,
   MatchState,
@@ -17,7 +18,8 @@ import { gameAudio } from './utils/audio';
 import { loadStoredStats, saveStoredStats, StoredPlayerStats, toPersianDigits } from './utils/storage';
 import { triggerHaptic } from './utils/telegram';
 import { GameArena } from './components/GameArena';
-import {uniLudoLabel} from '../../portal/uniludo/service';
+import {pawnStepMs,turnTimeoutMs,uniLudoLabel} from '../../portal/uniludo/service';
+import type {PawnFlight} from './components/MenchBoard';
 import { PauseModal, RulesModal, VictoryModal } from './components/GameModals';
 import { TitleScreen } from './components/TitleScreen';
 import { Ranking } from './Ranking';
@@ -55,10 +57,8 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
   const [displayDice, setDisplayDice] = useState<number>(6);
   const [isRolling, setIsRolling] = useState(false);
   const [isAnimatingMove, setIsAnimatingMove] = useState(false);
-  const [animatingPawnCoord, setAnimatingPawnCoord] = useState<{
-    pawnId: string;
-    coord: GridCoord;
-  } | null>(null);
+  const [pawnFlight,setPawnFlight] = useState<PawnFlight>();
+  const [deadline,setDeadline] = useState<number>();
   const [captureFlashCoord, setCaptureFlashCoord] = useState<GridCoord | null>(null);
   const [statusBanner, setStatusBanner] = useState<string>('تاس بنداز تا بازی شروع شه!');
   const [eventToast, setEventToast] = useState<{
@@ -139,7 +139,7 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
       setDisplayDice(fresh.diceValue ?? 6);
       setIsRolling(false);
       setIsAnimatingMove(false);
-      setAnimatingPawnCoord(null);
+      setPawnFlight(undefined);
       setCaptureFlashCoord(null);
       setEventToast(null);
       setStatusBanner(fresh.phase === 'awaiting_move' ? 'یکی از مهره‌های روشن را انتخاب کن.' : `نوبت ${getActivePlayer(fresh).name}`);
@@ -185,27 +185,26 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
       } catch {
         setGameError(botUnavailable);
         setIsAnimatingMove(false);
-        return;
-      } finally {
         requesting.current = false;
+        return;
       }
       const moved = outcome.move;
       const mover = currentMatch.players.find((p) => p.id === moved.playerId);
 
       const steps = outcome.pathCoords;
-      const hopMs = 110;
-
-      steps.forEach((coord, idx) => {
+      const source = getPawnCoords(currentMatch.pawns.find(pawn => pawn.id === moved.pawnId)!);
+      setPawnFlight({pawnId:moved.pawnId,path:[source,...steps]});
+      steps.forEach((_, idx) => {
         schedule(() => {
-          setAnimatingPawnCoord({ pawnId: moved.pawnId, coord });
           gameAudio.playPawnHop(idx);
-          triggerHaptic('light');
-        }, idx * hopMs);
+        }, idx * pawnStepMs);
       });
+      triggerHaptic('light');
 
-      const finishDelay = Math.max(steps.length * hopMs + 60, 140);
+      const finishDelay = steps.length * pawnStepMs;
       schedule(() => {
-        setAnimatingPawnCoord(null);
+        requesting.current = false;
+        setPawnFlight(undefined);
         setIsAnimatingMove(false);
         setMatch(outcome.nextState);
 
@@ -250,9 +249,7 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
             return updated;
           });
 
-          schedule(() => {
-            setScreen('gameover');
-          }, 520);
+          setScreen('gameover');
           return;
         }
 
@@ -284,7 +281,7 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
     triggerHaptic('medium');
 
     // Quick tumble ticks before settling
-    const tickDelays = [0, 70, 140, 210];
+    const tickDelays = [0, 55];
     tickDelays.forEach((delay) => {
       schedule(() => {
         setDisplayDice(Math.floor(Math.random() * 6) + 1);
@@ -310,10 +307,8 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
         triggerHaptic('success');
       }
 
-      if (result.dormRetryLeft > 0) {
-        setStatusBanner(
-          `تاس ${toPersianDigits(result.diceValue)} شد · ${toPersianDigits(result.dormRetryLeft)} شانس دیگه برای ۶ داری!`
-        );
+      if (result.bonusRoll) {
+        setStatusBanner('شش آوردی و مهره‌ای نمی‌تواند حرکت کند. تاس جایزه را بنداز!');
       } else if (result.autoPassed) {
         const nextPl = getActivePlayer(result.nextState);
         setStatusBanner(
@@ -329,39 +324,28 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
           setStatusBanner(`تاس ${toPersianDigits(result.diceValue)} شد · یکی از مهره‌های روشن رو انتخاب کن`);
         }
       }
-    }, 280);
+    }, 115);
   }, [gameError, isAnimatingMove, isRolling, match, schedule, screen]);
 
-  // Automated Bot Turn Driver
+  // Each human phase gets its own clock. Bots act on the same rules after a short visual beat.
   useEffect(() => {
-    if (screen !== 'playing' || showRules || isRolling || isAnimatingMove || gameError) return;
-    if (match.phase === 'finished') return;
+    setDeadline(undefined);
+    if (screen !== 'playing' || showRules || isRolling || isAnimatingMove || gameError || match.phase === 'finished') return;
     const current = getActivePlayer(match);
-    if (!current.isBot) return;
-
-    if (match.phase === 'awaiting_roll') {
-      const id = schedule(() => {
-        handleRollDice();
-      }, 480);
-      return () => window.clearTimeout(id);
-    }
-
-    if (match.phase === 'awaiting_move' && match.diceValue !== null) {
-      let botMove: LegalMove | null;
+    const duration = current.isBot ? 130 : turnTimeoutMs;
+    if (!current.isBot) setDeadline(Date.now() + duration);
+    const id = window.setTimeout(() => {
+      if (match.phase === 'awaiting_roll') {handleRollDice(); return;}
+      if (match.diceValue === null) return;
       try {
-        botMove = chooseBotMove(match, current.id, match.diceValue);
+        const move = chooseBotMove(match,current.id,match.diceValue);
+        if (move) executeMove(move,match);
       } catch {
         setGameError(botUnavailable);
-        return;
       }
-      if (botMove) {
-        const id = schedule(() => {
-          executeMove(botMove, match);
-        }, 420);
-        return () => window.clearTimeout(id);
-      }
-    }
-  }, [executeMove, gameError, handleRollDice, isAnimatingMove, isRolling, match, schedule, screen, showRules]);
+    },duration);
+    return () => window.clearTimeout(id);
+  }, [executeMove, gameError, handleRollDice, isAnimatingMove, isRolling, match, screen, showRules]);
 
   // Unified Keyboard Shortcuts
   useEffect(() => {
@@ -391,7 +375,7 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
           clearAllTimers();
           setIsRolling(false);
           setIsAnimatingMove(false);
-          setAnimatingPawnCoord(null);
+          setPawnFlight(undefined);
           setScreen('paused');
           return;
         }
@@ -554,7 +538,7 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
               clearAllTimers();
               setIsRolling(false);
               setIsAnimatingMove(false);
-              setAnimatingPawnCoord(null);
+              setPawnFlight(undefined);
               setScreen('paused');
             }}
             aria-label="توقف بازی"
@@ -595,7 +579,7 @@ export default function App({session, onDenied, onBack}: {session: GameSession; 
 
       <GameArena match={match} dice={displayDice} rolling={isRolling} canRoll={canHumanRoll}
         interactive={screen === 'playing' && !activePlayer.isBot && !isAnimatingMove && !gameError}
-        legalMoves={activePlayer.isBot ? [] : legalMoves} animatingPawnCoord={animatingPawnCoord}
+        legalMoves={activePlayer.isBot ? [] : legalMoves} pawnFlight={pawnFlight} deadline={deadline}
         captureFlashCoord={captureFlashCoord} prompt={statusBanner} onRoll={handleRollDice}
         onMove={move => executeMove(move, match)} />
 

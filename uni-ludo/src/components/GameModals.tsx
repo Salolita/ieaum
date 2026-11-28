@@ -227,7 +227,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => (
         <li className="flex items-start gap-2.5">
           <span className="font-extrabold text-[#7335E3] mt-0.5">۱.</span>
           <span>
-            برای بیرون آوردن مهره از خوابگاه باید <strong className="text-white">۶</strong> بیاری (وقتی هیچ مهره‌ای تو مسیر نداری، تا <strong className="text-white">۳ بار</strong> شانس تاس انداختن داری!). آوردن ۶ و یا زدن مهره حریف، یه <strong className="text-white">تاس اضافه</strong> می‌ده.
+            برای بیرون آوردن مهره از خوابگاه باید <strong className="text-white">۶</strong> بیاری. اول بازی نوبت‌ها با یک تاس برای هر نفر می‌چرخن تا یکی ۶ بیاره. وقتی مهره‌ای بیرون نداری، اگه ۶ نیاری نوبت می‌گذره. آوردن ۶ یا زدن مهرهٔ حریف تاس اضافه می‌ده.
           </span>
         </li>
         <li className="flex items-start gap-2.5">

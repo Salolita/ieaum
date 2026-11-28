@@ -1,13 +1,14 @@
 import type {GridCoord} from '../../../portal/uniludo/constants';
 import {getActivePlayer, getGraduatedCount, type LegalMove, type MatchState} from '../../../portal/uniludo/rules';
 import {DiceWidget} from './DiceWidget';
-import {MenchBoard} from './MenchBoard';
+import {MenchBoard, type PawnFlight} from './MenchBoard';
 import {PlayerHudCard} from './PlayerHudCard';
+import {TurnClock} from './TurnClock';
 
-export function GameArena({match, dice, rolling, canRoll, interactive, legalMoves, animatingPawnCoord = null,
-  captureFlashCoord = null, prompt, onRoll, onMove}: {
+export function GameArena({match, dice, rolling, canRoll, interactive, legalMoves, pawnFlight,
+  captureFlashCoord = null, prompt, onRoll, onMove, deadline}: {
   match: MatchState; dice: number; rolling: boolean; canRoll: boolean; interactive: boolean; legalMoves: LegalMove[];
-  animatingPawnCoord?: {pawnId: string; coord: GridCoord} | null; captureFlashCoord?: GridCoord | null; prompt: string;
+  pawnFlight?: PawnFlight; captureFlashCoord?: GridCoord | null; prompt: string; deadline?: number;
   onRoll: () => void; onMove: (move: LegalMove) => void;
 }) {
   const activePlayer = getActivePlayer(match);
@@ -33,13 +34,16 @@ export function GameArena({match, dice, rolling, canRoll, interactive, legalMove
     {players(topPlayers)}
     <div className="game-arena-board">
       <MenchBoard players={match.players} pawns={match.pawns} activePlayerId={activePlayer.id}
-        legalMoves={legalMoves} ruleMode={match.config.ruleMode} animatingPawnCoord={animatingPawnCoord}
+        legalMoves={legalMoves} ruleMode={match.config.ruleMode} pawnFlight={pawnFlight}
         captureFlashCoord={captureFlashCoord} onSelectMove={onMove} interactive={interactive} />
     </div>
     {players(bottomPlayers)}
     <div className="game-arena-dice">
       <DiceWidget value={dice} rolling={rolling} canRoll={canRoll} activeFacultyId={activePlayer.teamId}
         activePlayerName={activePlayer.name} isBotTurn={activePlayer.isBot} promptText={prompt} onRoll={onRoll} />
+      <div className="turn-clock-slot">
+        {deadline !== undefined && <TurnClock deadline={deadline} label={match.phase === 'awaiting_move' ? 'مهلت حرکت مهره' : 'مهلت تاس انداختن'} />}
+      </div>
     </div>
   </section>;
 }

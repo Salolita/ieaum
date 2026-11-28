@@ -5,6 +5,8 @@ export const uniLudoLabel = 'مِنچَک!';
 export const uniLudoUrl = 'https://ieaum.ir/uni-ludo/';
 export const uniLudoBot = 'https://t.me/ieaumbot?start=uniludo';
 export const uniLudoTelegramOnly = 'برای ورود از ربات تلگرام اقدام نمایید.\nاین بازی در قالب مینی‌اپ تلگرام ارائه شده است.';
+export const turnTimeoutMs = 10_000;
+export const pawnStepMs = 60;
 
 export interface RankedMatch { id: string; revision: number; state: MatchState }
 export interface RankingRow { rank: number; name: string; points: number; games: number; wins: number; mine: boolean }

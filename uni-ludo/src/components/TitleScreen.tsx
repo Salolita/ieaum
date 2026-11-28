@@ -151,7 +151,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               activePlayerId={0}
               legalMoves={[]}
               ruleMode={config.ruleMode}
-              animatingPawnCoord={null}
               captureFlashCoord={null}
               onSelectMove={() => {}}
               interactive={false}

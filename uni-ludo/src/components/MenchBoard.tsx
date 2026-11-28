@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CAMPUS_EVENT_INDICES,
   TEAMS,
@@ -12,6 +12,7 @@ import {
   TRACK_COORDS,
 } from '../../../portal/uniludo/constants';
 import { getPawnCoords, LegalMove, PawnState, PlayerState } from '../../../portal/uniludo/rules';
+import {pawnStepMs} from '../../../portal/uniludo/service';
 import { toPersianDigits } from '../utils/storage';
 import {
   CampusEventIcon,
@@ -20,13 +21,14 @@ import {
   LibraryShieldIcon,
 } from './FacultyIcon';
 
+export type PawnFlight = {pawnId: string; path: GridCoord[]};
 interface MenchBoardProps {
   players: PlayerState[];
   pawns: PawnState[];
   activePlayerId: number;
   legalMoves: LegalMove[];
   ruleMode: RuleMode;
-  animatingPawnCoord: { pawnId: string; coord: GridCoord } | null;
+  pawnFlight?: PawnFlight;
   captureFlashCoord: GridCoord | null;
   onSelectMove: (move: LegalMove) => void;
   interactive?: boolean;
@@ -52,12 +54,13 @@ export const MenchBoard: React.FC<MenchBoardProps> = ({
   activePlayerId,
   legalMoves,
   ruleMode,
-  animatingPawnCoord,
+  pawnFlight,
   captureFlashCoord,
   onSelectMove,
   interactive = true,
 }) => {
   const [hoveredPawnId, setHoveredPawnId] = useState<string | null>(null);
+  const surface = useRef<HTMLDivElement>(null);
 
   const playerBySeat = useMemo(() => {
     const map = new Map<number, PlayerState>();
@@ -94,10 +97,7 @@ export const MenchBoard: React.FC<MenchBoardProps> = ({
     const coordsMap = new Map<string, GridCoord>();
 
     for (const pawn of pawns) {
-      const coord =
-        animatingPawnCoord && animatingPawnCoord.pawnId === pawn.id
-          ? animatingPawnCoord.coord
-          : getPawnCoords(pawn);
+      const coord = getPawnCoords(pawn);
       coordsMap.set(pawn.id, coord);
       const key = `${coord.row.toFixed(2)},${coord.col.toFixed(2)}`;
       const list = groups.get(key) ?? [];
@@ -122,7 +122,32 @@ export const MenchBoard: React.FC<MenchBoardProps> = ({
       }
       return { pawn, coord, offsetX, offsetY, stacked: peers.length > 1 };
     });
-  }, [animatingPawnCoord, pawns]);
+  }, [pawns]);
+
+  useLayoutEffect(() => {
+    const board = surface.current;
+    if (!board || !pawnFlight || pawnFlight.path.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const base = pawnRenderList.find(item => item.pawn.id === pawnFlight.pawnId)?.coord;
+    const pawn = board.querySelector<HTMLElement>('[data-testid="pawn-' + CSS.escape(pawnFlight.pawnId) + '"]');
+    if (!base || typeof pawn?.animate !== 'function') return;
+    const stepX = board.clientWidth / 11;
+    const stepY = board.clientHeight / 11;
+    const frames: Keyframe[] = [];
+    pawnFlight.path.forEach((cell,index) => {
+      const offset = index / (pawnFlight.path.length - 1);
+      const x = (cell.col - base.col) * stepX;
+      const y = (cell.row - base.row) * stepY;
+      frames.push({offset,transform:`translate3d(${x}px,${y}px,0)`});
+      const next = pawnFlight.path[index + 1];
+      if (next) frames.push({
+        offset:offset + .5 / (pawnFlight.path.length - 1),
+        transform:`translate3d(${(x + (next.col - base.col) * stepX) / 2}px,${(y + (next.row - base.row) * stepY) / 2 - 3}px,0)`,
+      });
+    });
+    const animation = pawn.animate(frames,{duration:(pawnFlight.path.length - 1) * pawnStepMs,fill:'both'});
+    return () => animation.cancel();
+  // The same server animation may stay in the state across multiple rolls.
+  }, [pawnFlight]);
 
   const toPct = (gridVal: number) => `${((gridVal + 0.5) / 11) * 100}%`;
 
@@ -137,7 +162,7 @@ export const MenchBoard: React.FC<MenchBoardProps> = ({
       className="relative aspect-square w-full select-none rounded-[22px] sm:rounded-[26px] p-1.5 sm:p-2.5 bg-[#2A1D15] border-[2.5px] border-[#5C412E] shadow-[0_18px_42px_rgba(4,12,18,0.65)]"
     >
       {/* Inner notebook paper board surface */}
-      <div className="relative w-full h-full rounded-[16px] sm:rounded-[18px] board-paper-surface border border-[#D4C8AD] overflow-hidden">
+      <div ref={surface} className="relative w-full h-full rounded-[16px] sm:rounded-[18px] board-paper-surface border border-[#D4C8AD] overflow-hidden">
         {/* 4 Corner Dorm Bays (4x4 cells each) */}
         {DORM_REGIONS.map(({ seat, top, left }) => {
           const player = playerBySeat.get(seat);
@@ -393,17 +418,19 @@ export const MenchBoard: React.FC<MenchBoardProps> = ({
             </div>
           );
 
-          if (isMovable && move) {
-            return (
+          return (
               <button
                 key={pawn.id}
                 type="button"
                 data-testid={`pawn-${pawn.id}`}
-                data-movable="true"
-                aria-label={`حرکت مهره ${toPersianDigits(pawn.pawnIndex + 1)} ${faculty.shortName}${
+                data-movable={isMovable ? 'true' : undefined}
+                disabled={!isMovable}
+                aria-hidden={!isMovable || undefined}
+                aria-label={move ? `حرکت مهره ${toPersianDigits(pawn.pawnIndex + 1)} ${faculty.shortName}${
                   move.capturedPawnIds.length > 0 ? ' (زدن حریف)' : ''
-                }`}
+                }` : undefined}
                 onClick={(e) => {
+                  if (!move) return;
                   e.currentTarget.blur();
                   setHoveredPawnId(null);
                   onSelectMove(move);
@@ -412,39 +439,19 @@ export const MenchBoard: React.FC<MenchBoardProps> = ({
                 onMouseLeave={() => setHoveredPawnId(null)}
                 onFocus={() => setHoveredPawnId(pawn.id)}
                 onBlur={() => setHoveredPawnId(null)}
-                className="absolute z-30 flex items-center justify-center rounded-full cursor-pointer animate-pawn-ready focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                className={`board-pawn absolute flex items-center justify-center rounded-full ${isMovable ?
+                  'z-30 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400' : 'z-20 pointer-events-none'}`}
                 style={{
                   left: `${leftVal}%`,
                   top: `${topVal}%`,
-                  width: '10.2%',
-                  height: '10.2%',
-                  minWidth: '36px',
-                  minHeight: '36px',
-                  padding: '3px',
-                  transition: 'left 115ms cubic-bezier(0.16, 1, 0.3, 1), top 115ms cubic-bezier(0.16, 1, 0.3, 1)',
+                  width: '9.05%',
+                  height: '9.05%',
+                  padding: '1px',
                 }}
               >
                 {pawnBody}
               </button>
             );
-          }
-
-          return (
-            <div
-              key={pawn.id}
-              data-testid={`pawn-${pawn.id}`}
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center"
-              style={{
-                left: `${leftVal}%`,
-                top: `${topVal}%`,
-                width: '8.2%',
-                height: '8.2%',
-                transition: 'left 115ms cubic-bezier(0.16, 1, 0.3, 1), top 115ms cubic-bezier(0.16, 1, 0.3, 1)',
-              }}
-            >
-              {pawnBody}
-            </div>
-          );
         })}
       </div>
     </div>

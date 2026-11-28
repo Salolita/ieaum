@@ -1,16 +1,17 @@
-import {useEffect, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {TEAMS, type TeamId} from '../../portal/uniludo/constants';
 import {getActivePlayer, getGraduatedCount, getLegalMoves, getStandings, type MatchState} from '../../portal/uniludo/rules';
-import {type OnlineRoom, type RoomSummary} from '../../portal/uniludo/service';
+import {pawnStepMs, type OnlineRoom, type RoomSummary} from '../../portal/uniludo/service';
 import {GameError, gameRequest, type GameSession} from './api';
 import {GameArena} from './components/GameArena';
 import {GameBrand} from './components/GameBrand';
 import {TeamPicker} from './components/TeamPicker';
 import {RulesModal} from './components/GameModals';
+import type {PawnFlight} from './components/MenchBoard';
 import {gameAudio} from './utils/audio';
 import {toPersianDigits as digits, loadStoredStats, saveStoredStats} from './utils/storage';
 
-type RoomResponse = {room: OnlineRoom; dice?: number};
+type RoomResponse = {room: OnlineRoom; dice?: number; serverNow?: number};
 const message = (failure: unknown) => failure instanceof Error ? failure.message : 'ارتباط با جلسه برقرار نشد.';
 const resetQuestion = 'آیا مطمئن هستید از ریست این بازی؟';
 
@@ -112,14 +113,40 @@ export function OnlineGame({id, session, onBack, onDenied}: {
   const [connectionError, setConnectionError] = useState('');
   const [rolling, setRolling] = useState(false);
   const [dice, setDice] = useState<number>();
+  const [deadline,setDeadline] = useState<number>();
+  const [flight,setFlight] = useState<PawnFlight>();
   const [rules, setRules] = useState(false);
   const [muted, setMuted] = useState(() => loadStoredStats().muted);
   const [notice, setNotice] = useState('');
   const [stopped, setStopped] = useState(false);
   const lock = useRef(false);
   const newest = useRef<OnlineRoom>(undefined);
+  const flightTimer = useRef<number>(undefined);
+  const wakeSync = useRef<() => void>(undefined);
+
+  const accept = useCallback(({room:received,serverNow,dice}: RoomResponse, action?: string) => {
+    const previous = newest.current;
+    if (previous && received.revision <= previous.revision) return;
+    if (action !== 'reset') playBoardSounds(previous?.state,received.state,action === 'roll');
+    const move = received.state?.onlineMove;
+    if (previous && move && move.revision > previous.revision) {
+      window.clearTimeout(flightTimer.current);
+      setFlight(move);
+      flightTimer.current = window.setTimeout(() => setFlight(undefined),(move.path.length - 1) * pawnStepMs + 20);
+    } else if (action === 'reset' || (previous?.state && !received.state?.onlineMove && previous.state.onlineMove)) {
+      window.clearTimeout(flightTimer.current);
+      setFlight(undefined);
+    }
+    if (action === 'reset') setDice(undefined);
+    else if (dice !== undefined) setDice(dice);
+    const serverDeadline = received.state?.deadlineAt;
+    setDeadline(serverDeadline === undefined ? undefined : Date.now() + serverDeadline - (serverNow ?? Date.now()));
+    newest.current = received;
+    setRoom(received);
+  },[]);
 
   useEffect(() => { gameAudio.setMuted(muted); }, [muted]);
+  useEffect(() => () => window.clearTimeout(flightTimer.current),[]);
   useEffect(() => {
     const leaveWaitingRoom = () => {
       if (newest.current?.status === 'waiting' && newest.current.joined) {
@@ -132,14 +159,16 @@ export function OnlineGame({id, session, onBack, onDenied}: {
   useEffect(() => {
     let active = true;
     let timer: number;
+    let pending = false;
     async function refresh() {
+      if (pending || !active) return;
+      pending = true;
+      let retryDelay = 0;
       try {
         if (!lock.current && !document.hidden) {
-          const {room: received} = await gameRequest<RoomResponse>('room-view', {roomId:id}, token);
-          if (active && !lock.current && (!newest.current || received.revision >= newest.current.revision)) {
-            playBoardSounds(newest.current?.state, received.state, false);
-            newest.current = received;
-            setRoom(received);
+          const result = await gameRequest<RoomResponse | {unchanged:true}>('room-sync', {roomId:id,revision:newest.current?.revision}, token);
+          if (active && !lock.current) {
+            if ('room' in result) accept(result);
             setConnectionError('');
           }
         }
@@ -148,13 +177,29 @@ export function OnlineGame({id, session, onBack, onDenied}: {
           if (failure instanceof GameError && failure.status === 401) { onDenied(failure.message); return; }
           setConnectionError(message(failure));
           if (failure instanceof GameError && failure.status === 409) { setStopped(true); return; }
+          retryDelay = 2200;
         }
+      } finally {
+        pending = false;
       }
-      if (active) timer = window.setTimeout(refresh, newest.current?.status === 'playing' ? 2200 : 5000);
+      if (active && newest.current?.status !== 'finished') {
+        timer = window.setTimeout(refresh, retryDelay || (newest.current?.status === 'playing' ? 500 : 1700));
+      }
     }
+    const wake = () => {
+      if (document.hidden || pending) return;
+      window.clearTimeout(timer);
+      void refresh();
+    };
+    wakeSync.current = wake;
     void refresh();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [id, token, onDenied]);
+    document.addEventListener('visibilitychange',wake);
+    return () => {
+      active = false; window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange',wake);
+      wakeSync.current = undefined;
+    };
+  }, [id, token, onDenied, accept]);
 
   async function command(action: string, input: Record<string, unknown> = {}, exit = false) {
     if (lock.current) return;
@@ -163,20 +208,13 @@ export function OnlineGame({id, session, onBack, onDenied}: {
     try {
       const result = await gameRequest<RoomResponse>('room-' + action, {roomId:id, ...input}, token);
       if (exit) { onBack(); return; }
-      const received = result.room;
-      if (action !== 'reset') playBoardSounds(newest.current?.state, received.state, action === 'roll');
-      newest.current = received;
-      setRoom(received);
-      if (action === 'roll') {
-        if (!received.state?.onlineRoll && result.dice === 6) gameAudio.playSixChime();
-        setDice(result.dice);
-      }
-      if (action === 'reset') setDice(undefined);
+      accept(result,action);
     } catch (failure) {
       if (failure instanceof GameError && failure.status === 401) onDenied(failure.message);
       else setError(message(failure));
     } finally {
       lock.current = false; setBusy(false); setRolling(false);
+      if (!exit && (action === 'roll' || action === 'move')) wakeSync.current?.();
     }
   }
 
@@ -244,8 +282,9 @@ export function OnlineGame({id, session, onBack, onDenied}: {
       {room.status === 'playing' && !state && <p>این بازی شروع شده است.</p>}
     </>}
     </section>
-    {room && state && !stopped && <GameArena match={state} dice={state.diceValue ?? dice ?? 6} rolling={rolling}
-      canRoll={myTurn && state.phase === 'awaiting_roll' && !busy} legalMoves={moves} interactive={myTurn && !busy}
+    {room && state && !stopped && <GameArena match={state} dice={state.diceValue ?? state.onlineRoll?.value ?? dice ?? 6} rolling={rolling}
+      canRoll={myTurn && state.phase === 'awaiting_roll' && !busy && !flight} legalMoves={moves} interactive={myTurn && !busy && !flight}
+      deadline={room.status === 'playing' ? deadline : undefined} pawnFlight={flight}
       prompt={myTurn ? (moves.length ? 'یکی از مهره‌های روشن را انتخاب کن.' : 'نوبت شماست.') : room.status === 'finished' ? 'پایان بازی' : 'منتظر نوبت بازیکن…'}
       onRoll={() => {gameAudio.playDiceRattle(); setRolling(true); void command('roll',{revision:room.revision});}}
       onMove={move => void command('move',{revision:room.revision,pawnId:move.pawnId})} />}

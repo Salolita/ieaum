@@ -73,6 +73,7 @@ function createInitialMatch(config, customHumanName) {
   }
   return {
     config,
+    opening: true,
     players,
     pawns,
     activePlayerIndex: 0,
@@ -98,13 +99,8 @@ function nextUnfinished(players, active) {
 function getGraduatedCount(pawns, playerId) {
   return pawns.filter((p) => p.playerId === playerId && p.progress >= TRACK_LENGTH).length;
 }
-function hasNoActiveTrackPawns(pawns, playerId) {
-  const owned = pawns.filter((p) => p.playerId === playerId);
-  const onTrack = owned.some((p) => p.progress >= 0 && p.progress < TRACK_LENGTH);
-  const inDorm = owned.some((p) => p.progress === -1);
-  return !onTrack && inDorm;
-}
 function getLegalMoves(state, playerId, diceValue) {
+  if (!Number.isInteger(diceValue) || diceValue < 1 || diceValue > 6) return [];
   const playerPawns = state.pawns.filter((p) => p.playerId === playerId);
   const moves = [];
   for (const pawn of playerPawns) {
@@ -122,6 +118,9 @@ function getLegalMoves(state, playerId, diceValue) {
       }
     }
     if (targetProgress === null) continue;
+    const target = getPawnCoords({ ...pawn, progress: targetProgress });
+    const foreignHome = SEAT_HOME_COORDS.some((lane, seat) => seat !== playerId && lane.some((cell) => cell.row === target.row && cell.col === target.col));
+    if (foreignHome) continue;
     const occupiedBySelf = playerPawns.some(
       (other) => other.id !== pawn.id && other.progress === targetProgress
     );
@@ -162,27 +161,26 @@ function rollDice(state, forcedValue, rng = Math.random) {
       diceValue: state.diceValue ?? 1,
       legalMoves: [],
       autoPassed: false,
-      dormRetryLeft: 0
+      bonusRoll: false
     };
   }
   const diceValue = forcedValue !== void 0 ? Math.max(1, Math.min(6, Math.round(forcedValue))) : Math.floor(rng() * 6) + 1;
   const activePlayer = getActivePlayer(state);
   const legalMoves = getLegalMoves(state, activePlayer.id, diceValue);
   if (legalMoves.length === 0) {
-    const eligibleForDormRetry = hasNoActiveTrackPawns(state.pawns, activePlayer.id);
-    const nextAttempt = state.dormRollAttempts + 1;
-    if (eligibleForDormRetry && nextAttempt < 3) {
+    const hasPawnOut = state.pawns.some((pawn) => pawn.playerId === activePlayer.id && pawn.progress >= 0);
+    if (diceValue === 6 && hasPawnOut && !state.opening) {
       return {
         nextState: {
           ...state,
           diceValue,
           phase: "awaiting_roll",
-          dormRollAttempts: nextAttempt
+          consecutiveSixes: state.consecutiveSixes + 1
         },
         diceValue,
         legalMoves: [],
         autoPassed: false,
-        dormRetryLeft: 3 - nextAttempt
+        bonusRoll: true
       };
     }
     const nextIdx = nextUnfinished(state.players, state.activePlayerIndex);
@@ -199,12 +197,13 @@ function rollDice(state, forcedValue, rng = Math.random) {
       diceValue,
       legalMoves: [],
       autoPassed: true,
-      dormRetryLeft: 0
+      bonusRoll: false
     };
   }
   return {
     nextState: {
       ...state,
+      opening: false,
       diceValue,
       phase: "awaiting_move",
       consecutiveSixes: diceValue === 6 ? state.consecutiveSixes + 1 : 0,
@@ -213,7 +212,7 @@ function rollDice(state, forcedValue, rng = Math.random) {
     diceValue,
     legalMoves,
     autoPassed: false,
-    dormRetryLeft: 0
+    bonusRoll: false
   };
 }
 function buildMovePath(pawn, toProgress) {
@@ -419,7 +418,6 @@ export {
   getLegalMoves,
   getPawnCoords,
   getStandings,
-  hasNoActiveTrackPawns,
   isCampusEventIndex,
   isSafeTrackIndex,
   rollDice

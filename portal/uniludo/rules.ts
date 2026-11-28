@@ -50,14 +50,17 @@ export interface PlayerState {
 export interface MatchState {
   config: GameConfig;
   playForPlaces?: boolean;
+  opening?: boolean;
+  deadlineAt?: number;
   onlineRoll?: { revision: number; value: number };
+  onlineMove?: { revision: number; pawnId: string; path: GridCoord[] };
   players: PlayerState[];
   pawns: PawnState[];
   activePlayerIndex: number; // index into `players` array
   phase: 'awaiting_roll' | 'awaiting_move' | 'finished';
   diceValue: number | null;
   consecutiveSixes: number;
-  dormRollAttempts: number; // authentic Iranian Mench: up to 3 tries when all ungraduated pawns are in dorm
+  dormRollAttempts: number;
   turnCount: number;
   winnerId: number | null;
   lastEvent: {
@@ -178,6 +181,7 @@ export function createInitialMatch(
 
   return {
     config,
+    opening: true,
     players,
     pawns,
     activePlayerIndex: 0,
@@ -207,13 +211,6 @@ export function getGraduatedCount(pawns: PawnState[], playerId: number): number 
   return pawns.filter((p) => p.playerId === playerId && p.progress >= TRACK_LENGTH).length;
 }
 
-export function hasNoActiveTrackPawns(pawns: PawnState[], playerId: number): boolean {
-  const owned = pawns.filter((p) => p.playerId === playerId);
-  const onTrack = owned.some((p) => p.progress >= 0 && p.progress < TRACK_LENGTH);
-  const inDorm = owned.some((p) => p.progress === -1);
-  return !onTrack && inDorm;
-}
-
 /**
  * Computes all legal moves for `playerId` given `diceValue` (1..6).
  * Rules:
@@ -227,6 +224,7 @@ export function getLegalMoves(
   playerId: number,
   diceValue: number
 ): LegalMove[] {
+  if (!Number.isInteger(diceValue) || diceValue < 1 || diceValue > 6) return [];
   const playerPawns = state.pawns.filter((p) => p.playerId === playerId);
   const moves: LegalMove[] = [];
 
@@ -247,6 +245,12 @@ export function getLegalMoves(
     }
 
     if (targetProgress === null) continue;
+
+    // Progress reaches only this pawn's home lane. Check the board mapping as well.
+    const target = getPawnCoords({...pawn,progress:targetProgress});
+    const foreignHome = SEAT_HOME_COORDS.some((lane, seat) => seat !== playerId &&
+      lane.some(cell => cell.row === target.row && cell.col === target.col));
+    if (foreignHome) continue;
 
     // Cannot land on own pawn
     const occupiedBySelf = playerPawns.some(
@@ -292,8 +296,7 @@ export function getLegalMoves(
 
 /**
  * Rolls the die and transitions state to 'awaiting_move' or auto-passes turn if no legal move exists.
- * Follows authentic Iranian Mench: if all remaining ungraduated pawns are in the dorm,
- * the player gets up to 3 rolls in a turn to roll a 6.
+ * Each player gets one opening roll per turn until someone rolls a six.
  */
 export function rollDice(
   state: MatchState,
@@ -304,7 +307,7 @@ export function rollDice(
   diceValue: number;
   legalMoves: LegalMove[];
   autoPassed: boolean;
-  dormRetryLeft: number;
+  bonusRoll: boolean;
 } {
   if (state.phase !== 'awaiting_roll') {
     return {
@@ -312,7 +315,7 @@ export function rollDice(
       diceValue: state.diceValue ?? 1,
       legalMoves: [],
       autoPassed: false,
-      dormRetryLeft: 0,
+      bonusRoll: false,
     };
   }
 
@@ -325,21 +328,19 @@ export function rollDice(
   const legalMoves = getLegalMoves(state, activePlayer.id, diceValue);
 
   if (legalMoves.length === 0) {
-    const eligibleForDormRetry = hasNoActiveTrackPawns(state.pawns, activePlayer.id);
-    const nextAttempt = state.dormRollAttempts + 1;
-
-    if (eligibleForDormRetry && nextAttempt < 3) {
+    const hasPawnOut = state.pawns.some(pawn => pawn.playerId === activePlayer.id && pawn.progress >= 0);
+    if (diceValue === 6 && hasPawnOut && !state.opening) {
       return {
         nextState: {
           ...state,
           diceValue,
           phase: 'awaiting_roll',
-          dormRollAttempts: nextAttempt,
+          consecutiveSixes: state.consecutiveSixes + 1,
         },
         diceValue,
         legalMoves: [],
         autoPassed: false,
-        dormRetryLeft: 3 - nextAttempt,
+        bonusRoll: true,
       };
     }
 
@@ -358,13 +359,14 @@ export function rollDice(
       diceValue,
       legalMoves: [],
       autoPassed: true,
-      dormRetryLeft: 0,
+      bonusRoll: false,
     };
   }
 
   return {
     nextState: {
       ...state,
+      opening: false,
       diceValue,
       phase: 'awaiting_move',
       consecutiveSixes: diceValue === 6 ? state.consecutiveSixes + 1 : 0,
@@ -373,7 +375,7 @@ export function rollDice(
     diceValue,
     legalMoves,
     autoPassed: false,
-    dormRetryLeft: 0,
+    bonusRoll: false,
   };
 }
 

@@ -5,7 +5,7 @@ import { telegramIdentity } from '../server/telegram-identity.js';
 import { TEAM_ORDER, type TeamId } from '../uniludo/constants.js';
 import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, rollDice, type GameConfig } from '../uniludo/rules.js';
 import type { RankedMatch, RankingRow } from '../uniludo/service.js';
-import { onlineGame } from '../server/uniludo-online.js';
+import { onlineGame, synchronizedRoomActions } from '../server/uniludo-online.js';
 
 const origin = 'https://ieaum.ir';
 const noAccount = 'برای بازی، حساب فعال IEAUM را به همین تلگرام متصل کنید.';
@@ -78,6 +78,7 @@ export default {
       }
 
       const { chat, profileId } = readSession(request);
+      if (synchronizedRoomActions.includes(action)) return await onlineGame(profileId,action,body,chat);
       const account = await accountForChat(chat);
       if (!account?.active || account.id !== profileId) return reply({error: noAccount}, 403);
       if (action === 'ranking') {

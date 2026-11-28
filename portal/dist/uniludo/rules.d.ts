@@ -29,9 +29,16 @@ export interface PlayerState {
 export interface MatchState {
     config: GameConfig;
     playForPlaces?: boolean;
+    opening?: boolean;
+    deadlineAt?: number;
     onlineRoll?: {
         revision: number;
         value: number;
+    };
+    onlineMove?: {
+        revision: number;
+        pawnId: string;
+        path: GridCoord[];
     };
     players: PlayerState[];
     pawns: PawnState[];
@@ -86,7 +93,6 @@ export declare function isCampusEventIndex(trackIndex: number, ruleMode: RuleMod
 export declare function createInitialMatch(config: GameConfig, customHumanName?: string): MatchState;
 export declare function getActivePlayer(state: MatchState): PlayerState;
 export declare function getGraduatedCount(pawns: PawnState[], playerId: number): number;
-export declare function hasNoActiveTrackPawns(pawns: PawnState[], playerId: number): boolean;
 /**
  * Computes all legal moves for `playerId` given `diceValue` (1..6).
  * Rules:
@@ -98,15 +104,14 @@ export declare function hasNoActiveTrackPawns(pawns: PawnState[], playerId: numb
 export declare function getLegalMoves(state: MatchState, playerId: number, diceValue: number): LegalMove[];
 /**
  * Rolls the die and transitions state to 'awaiting_move' or auto-passes turn if no legal move exists.
- * Follows authentic Iranian Mench: if all remaining ungraduated pawns are in the dorm,
- * the player gets up to 3 rolls in a turn to roll a 6.
+ * Each player gets one opening roll per turn until someone rolls a six.
  */
 export declare function rollDice(state: MatchState, forcedValue?: number, rng?: () => number): {
     nextState: MatchState;
     diceValue: number;
     legalMoves: LegalMove[];
     autoPassed: boolean;
-    dormRetryLeft: number;
+    bonusRoll: boolean;
 };
 /**
  * Applies a chosen legal move, resolves captures and Campus Events, checks victory, and sets next turn.

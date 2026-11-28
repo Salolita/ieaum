@@ -44,6 +44,10 @@
 .game-arena-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .game-arena-board { width: min(100%, clamp(13rem, 53dvh, 35rem)); justify-self: center; }
 .game-arena-dice { border: 1px solid #533c6a; border-radius: 1rem; background: #22182ef2; padding: .65rem .85rem; }
+.board-pawn { translate: -50% -50%; }
+.turn-clock-slot { min-height: 1.3rem; }
+.turn-clock { display: block; margin-block-start: .3rem; color: #dec6ff; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.turn-clock[data-urgent='true'] { color: #ffb8c5; }
 .game-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .game-toolbar h1 { overflow-wrap: anywhere; font-size: 1.15rem; font-weight: 800; }
 .game-toolbar-actions { display: flex; gap: .35rem; flex-shrink: 0; }
