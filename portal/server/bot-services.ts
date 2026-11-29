@@ -5,6 +5,7 @@ import { telegram } from './telegram-delivery.js';
 import { csvText } from '../client/utils/csv.js';
 import { jalaliToISO } from '../client/utils/jalali.js';
 import { automationReady } from './weekly-worker.js';
+import { deliverTalentNotices } from './talent-delivery.js';
 import { deliverQueuedAnnouncements } from './admin-announcements.js';
 import { deliverPersonalNotices } from './bot-features.js';
 
@@ -173,6 +174,10 @@ export async function deliverWeekNotices(request: Request) {
   if (!daily) {
     const key = /^Bearer ([a-f0-9-]{72})$/.exec(authorization)?.[1];
     if (!key || !await rpc<boolean>('portal_valid_week_worker', { p_key: key }).catch(() => false)) return reply({ error: 'Unauthorized' }, 401);
+  }
+  if (new URL(request.url).searchParams.get('talent') === '1') {
+    try { return reply(await deliverTalentNotices()); }
+    catch { return reply({error:'ارسال اعلان‌های استعدادتو در دسترس نیست.'},503); }
   }
   const announcements = Promise.allSettled([deliverQueuedAnnouncements(), deliverPersonalNotices()]);
   const precise = !daily || await automationReady();

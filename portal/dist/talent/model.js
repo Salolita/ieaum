@@ -1,0 +1,18 @@
+const skillLevels = [
+  { id: "beginner", label: "\u0645\u0642\u062F\u0645\u0627\u062A\u06CC" },
+  { id: "intermediate", label: "\u0645\u062A\u0648\u0633\u0637" },
+  { id: "advanced", label: "\u067E\u06CC\u0634\u0631\u0641\u062A\u0647" }
+];
+const interestLevels = [{ id: "new", label: "\u0627\u0632 \u0635\u0641\u0631 \u0634\u0631\u0648\u0639 \u0645\u06CC\u200C\u06A9\u0646\u0645" }, ...skillLevels];
+const learningFocus = [
+  { id: "basics", label: "\u06CC\u0627\u062F\u06AF\u06CC\u0631\u06CC \u0645\u0641\u0627\u0647\u06CC\u0645 \u067E\u0627\u06CC\u0647" },
+  { id: "review", label: "\u0645\u0631\u0648\u0631 \u0648 \u0631\u0641\u0639 \u0627\u0634\u06A9\u0627\u0644" },
+  { id: "practice", label: "\u062D\u0644 \u062A\u0645\u0631\u06CC\u0646 \u0648 \u06CC\u0627\u062F\u06AF\u06CC\u0631\u06CC \u0639\u0645\u0644\u06CC" },
+  { id: "exam", label: "\u0622\u0645\u0627\u062F\u06AF\u06CC \u0622\u0632\u0645\u0648\u0646" },
+  { id: "project", label: "\u0631\u0627\u0647\u0646\u0645\u0627\u06CC\u06CC \u062F\u0631 \u0627\u0646\u062C\u0627\u0645 \u067E\u0631\u0648\u0698\u0647" }
+];
+export {
+  interestLevels,
+  learningFocus,
+  skillLevels
+};

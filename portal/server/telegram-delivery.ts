@@ -1,7 +1,7 @@
 import { setting } from './portal-store.js';
 
 export class TelegramDeliveryError extends Error {
-  constructor(readonly status: number, readonly retryAfter?: number) { super('Telegram delivery failed'); }
+  constructor(readonly status: number, readonly retryAfter?: number, readonly rejected = false) { super('Telegram delivery failed'); }
 }
 
 export async function telegram<T = void>(method: string, body: object): Promise<T> {
@@ -13,7 +13,8 @@ export async function telegram<T = void>(method: string, body: object): Promise<
     signal: AbortSignal.timeout(5000),
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.ok) throw new TelegramDeliveryError(result?.error_code ?? response.status, result?.parameters?.retry_after);
+  if (!response.ok || !result?.ok) throw new TelegramDeliveryError(result?.error_code ?? response.status, result?.parameters?.retry_after,
+    result?.ok === false && Number.isInteger(result.error_code));
   return result.result as T;
 }
 

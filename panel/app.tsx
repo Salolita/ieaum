@@ -4,6 +4,7 @@ import { AccountPanel, type Account } from '../portal/client/components/AccountP
 import { portal } from '../portal/client/utils/portal';
 import { liveCodeContactUrl, liveCodeLabel, liveCodeOffline, liveCodeOnline, liveCodeUrl } from '../portal/live-code';
 import {andazPath, andazTitle} from '../portal/andaz-courses';
+import {talentPath, talentTitle} from '../portal/talent/catalog';
 import { uniLudoBot, uniLudoLabel, uniLudoTelegramOnly } from '../portal/uniludo/service';
 import { botReset, botSignup } from '../portal/client/utils/entry';
 import { loadPanelProfile, redeemSiteTicket, restoreFromSolver, takeSiteTicket } from '../portal/client/utils/site-session';
@@ -12,7 +13,7 @@ import './style.css';
 
 const ticket = takeSiteTicket();
 const liveCodePopupNotice = 'برای باز کردن اجرای زنده کد در تب جدید، روی لینک زیر بزنید.';
-const comingSoon = 'این سرویس به زودی ارائه می‌شود.';
+const returnToTalent = new URLSearchParams(location.search).get('next') === 'talent';
 const input = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2';
 
 function Panel() {
@@ -30,6 +31,7 @@ function Panel() {
       if (!profile && !sessionStorage.getItem('ieaum-logged-out') && await restoreFromSolver().catch(() => false)) {
         profile = await loadPanelProfile<Account>();
       }
+      if (profile && returnToTalent) { location.replace(talentPath); return; }
       setAccount(profile);
     }
     load().catch((failure: Error) => { setError(failure.message); setAccount(null); });
@@ -57,6 +59,7 @@ function Panel() {
       const profile = await loadPanelProfile<Account>();
       if (!profile) throw new Error('نشست ورود برقرار نشد. دوباره وارد شوید.');
       sessionStorage.removeItem('ieaum-logged-out');
+      if (returnToTalent) { location.replace(talentPath); return; }
       setAccount(profile);
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
@@ -84,7 +87,7 @@ function Panel() {
     {account && <nav className="panel-services" aria-labelledby="panel-services-heading">
       <h2 id="panel-services-heading">سرویس‌ها</h2>
       <a href="/erae-tori/" target="_blank" rel="noopener noreferrer">ارائه‌طوری</a>
-      <button type="button" onClick={() => setAlert(comingSoon)}>استعدادتو</button>
+      <a href={talentPath} target="_blank" rel="noopener noreferrer">{talentTitle}</a>
       <a href="https://numeralab.ieaum.ir/" target="_blank" rel="noopener noreferrer">نامرالب</a>
       <a href={andazPath} target="_blank" rel="noopener noreferrer">{andazTitle}</a>
       <button type="button" className="live-code-entry" disabled={checkingLiveCode}

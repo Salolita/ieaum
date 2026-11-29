@@ -5,6 +5,7 @@ import { changeSiteComments, readSiteComments } from '../server/site-comments.js
 import { readSiteContacts, replaceSiteContacts } from '../server/site-contacts.js';
 import { createLoginTicket } from '../server/portal-entry.js';
 import { currentProfile, field, limit, PortalError, readBody, reply, setting } from '../server/portal-store.js';
+import { talentAction } from '../server/talent-store.js';
 
 const site = 'https://ieaum.ir';
 
@@ -49,6 +50,13 @@ export default {
         return response;
       }
       const content = params.get('siteContent');
+      if (params.get('talent') === '1') {
+        const body = await readBody(request, 100_000);
+        const action = field(body,'action');
+        if (!/^talent:(get|save|interest|remove|cancel)$/.test(action)) return reply({error:'درخواست معتبر نیست.'},400);
+        if (setting('PORTAL_ENABLED') !== 'true') return reply({error:'سامانهٔ حساب‌ها در دسترس نیست.'},503);
+        return await talentAction(request, action, body);
+      }
       const input = await readBody(request, content === 'contacts' || content === '1' ? 50_000 : undefined);
       if (params.get('siteComments') === '1') return await changeSiteComments(request, input);
       if (params.get('siteManagement') === '1') return await manageSite(request, input);

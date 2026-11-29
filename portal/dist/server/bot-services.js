@@ -5,6 +5,7 @@ import { telegram } from "./telegram-delivery.js";
 import { csvText } from "../client/utils/csv.js";
 import { jalaliToISO } from "../client/utils/jalali.js";
 import { automationReady } from "./weekly-worker.js";
+import { deliverTalentNotices } from "./talent-delivery.js";
 import { deliverQueuedAnnouncements } from "./admin-announcements.js";
 import { deliverPersonalNotices } from "./bot-features.js";
 const usersLabel = "\u0641\u0647\u0631\u0633\u062A \u062D\u0633\u0627\u0628\u200C\u0647\u0627";
@@ -166,6 +167,13 @@ async function deliverWeekNotices(request) {
   if (!daily) {
     const key = /^Bearer ([a-f0-9-]{72})$/.exec(authorization)?.[1];
     if (!key || !await rpc("portal_valid_week_worker", { p_key: key }).catch(() => false)) return reply({ error: "Unauthorized" }, 401);
+  }
+  if (new URL(request.url).searchParams.get("talent") === "1") {
+    try {
+      return reply(await deliverTalentNotices());
+    } catch {
+      return reply({ error: "\u0627\u0631\u0633\u0627\u0644 \u0627\u0639\u0644\u0627\u0646\u200C\u0647\u0627\u06CC \u0627\u0633\u062A\u0639\u062F\u0627\u062F\u062A\u0648 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." }, 503);
+    }
   }
   const announcements = Promise.allSettled([deliverQueuedAnnouncements(), deliverPersonalNotices()]);
   const precise = !daily || await automationReady();

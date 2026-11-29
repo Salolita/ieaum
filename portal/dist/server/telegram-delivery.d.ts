@@ -1,7 +1,8 @@
 export declare class TelegramDeliveryError extends Error {
     readonly status: number;
     readonly retryAfter?: number | undefined;
-    constructor(status: number, retryAfter?: number | undefined);
+    readonly rejected: boolean;
+    constructor(status: number, retryAfter?: number | undefined, rejected?: boolean);
 }
 export declare function telegram<T = void>(method: string, body: object): Promise<T>;
 export declare const panelButton: (text?: string) => {

@@ -1,4 +1,4 @@
-import { equalSecret, limit, PortalError, query, readBody, reply, setting } from './portal-store.js';
+import { equalSecret, limit, PortalError, query, readBody, reply, setting, uuidPattern } from './portal-store.js';
 import { admins, decideReview, notifyMembershipLogin, pendingReviews, reviewStatusText, type ReviewCallback } from './account-review.js';
 import { telegram } from './telegram-delivery.js';
 import { liveCodeContactUrl, liveCodeLabel, liveCodeOffline, liveCodeOnline, liveCodeUrl } from '../live-code.js';
@@ -16,10 +16,12 @@ import { birthdayLabel, birthdayMenu, birthdayPrompt, handleBirthdayCallback, sa
 import { roomIdPattern, uniLudoLabel, uniLudoUrl } from '../uniludo/service.js';
 import {andazCallback, openAndaz} from './andaz-bot.js';
 import {andazTitle} from '../andaz-courses.js';
+import {talentChatPrefix, talentTitle} from '../talent/catalog.js';
+import {handleTalentReply, openTalent, openTalentChat, talentCallback} from './talent-bot.js';
 
 const labels = {
   home: 'ورود به پنل', solver: 'نامرالب', quizzes: 'آزمون‌ها', student: 'ساخت حساب دانشجو', teacher: 'ساخت حساب استاد',
-  status: 'وضعیت حساب و اتصال تلگرام', about: 'درباره ما', sizing: andazTitle, talent: 'استعدادتو', requests: 'درخواست‌های ثبت‌نام',
+  status: 'وضعیت حساب و اتصال تلگرام', about: 'درباره ما', sizing: andazTitle, talent: talentTitle, requests: 'درخواست‌های ثبت‌نام',
   reset: 'فراموشی رمز عبور', services: 'سرویس‌ها', presentation: 'ارائه‌طوری', back: 'منوی اصلی',
 };
 
@@ -95,7 +97,8 @@ export async function telegramWebhook(request: Request) {
           await telegram('sendMessage',{chat_id:chat.id,text:'دریافت اطلاعات انداز برانداز انجام نشد. دوباره تلاش کن.'}).catch(() => {});
         }
       });
-    } else if (callback.data === 'notes:link') await openNotesSettings(callback);
+    } else if (typeof callback.data === 'string' && callback.data.startsWith('tal:')) await talentCallback(callback);
+    else if (callback.data === 'notes:link') await openNotesSettings(callback);
     else if (callback.data === 'accounts:csv') {
       if (channel?.type === 'private' && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === 'string') {
         const chat = String(channel.id);
@@ -159,6 +162,7 @@ export async function telegramWebhook(request: Request) {
     if (!text) return reply({ ok: true });
     await limit(`telegram:${chat}`, 25);
     if (!await requireMembership(chat, isAdmin)) return reply({ ok: true });
+    if (replied && await handleTalentReply(chat, text, replied)) return reply({ ok: true });
     if (replied && await saveNotesLink(chat, replied.text, text)) return reply({ ok: true });
     if (isAdmin && (text === announcementStatusLabel || command === '/announcement_status')) {
       await showAnnouncementStatus(chat);
@@ -212,8 +216,8 @@ export async function telegramWebhook(request: Request) {
     }
     if (isAdmin && text !== labels.back && await announcementInput(chat, message.message_id, text, replied?.text === announcementPrompt ? replied.message_id : undefined)) return reply({ ok: true });
     if (text === notesLabel || text === 'جزوات' || command === '/notes') { await notesMenu(chat); return reply({ ok: true }); }
-    const [account] = await query<{ id: string; active: boolean; review_status: keyof typeof reviewStatusText }[]>('portal_profiles', {
-      telegram_id: `eq.${chat}`, select: 'id,active,review_status', limit: '1',
+    const [account] = await query<{ id: string; active: boolean; role: 'student'|'teacher'; review_status: keyof typeof reviewStatusText }[]>('portal_profiles', {
+      telegram_id: `eq.${chat}`, select: 'id,active,review_status,role', limit: '1',
     });
     const menu = keyboard(chat, Boolean(account));
     const login = async (target: 'panel' | 'solver', linkAccount = false) => {
@@ -295,8 +299,11 @@ export async function telegramWebhook(request: Request) {
       await sendReset(chat);
     } else if (text === labels.sizing || (command === '/start' && input === 'andaz')) {
       await openAndaz(chat);
-    } else if (text === labels.talent) {
-      await send('این سرویس به زودی ارائه می‌شود.');
+    } else if (command === '/start' && input?.startsWith(talentChatPrefix)) {
+      const id=input.slice(talentChatPrefix.length);
+      if (!uuidPattern.test(id) || !await openTalentChat(chat,id)) await send('این گفت‌وگو در دسترس نیست.');
+    } else if (text === labels.talent || command === '/talent' || (command === '/start' && input === 'talent')) {
+      await openTalent(chat, account);
     } else if (text === labels.about || text === 'راهنما' || command === '/about') {
       await send('دستیار مهندسان صنایع دانشگاه آزاد مشهد', { inline_keyboard: [[link('ورود به کانال تلگرام', 'https://t.me/ieaum_club')]] });
     } else if (text === profileLabel || command === '/profile') {

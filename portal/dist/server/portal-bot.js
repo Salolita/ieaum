@@ -1,4 +1,4 @@
-import { equalSecret, limit, PortalError, query, readBody, reply, setting } from "./portal-store.js";
+import { equalSecret, limit, PortalError, query, readBody, reply, setting, uuidPattern } from "./portal-store.js";
 import { admins, decideReview, notifyMembershipLogin, pendingReviews, reviewStatusText } from "./account-review.js";
 import { telegram } from "./telegram-delivery.js";
 import { liveCodeContactUrl, liveCodeLabel, liveCodeOffline, liveCodeOnline, liveCodeUrl } from "../live-code.js";
@@ -16,6 +16,8 @@ import { birthdayLabel, birthdayMenu, birthdayPrompt, handleBirthdayCallback, sa
 import { roomIdPattern, uniLudoLabel, uniLudoUrl } from "../uniludo/service.js";
 import { andazCallback, openAndaz } from "./andaz-bot.js";
 import { andazTitle } from "../andaz-courses.js";
+import { talentChatPrefix, talentTitle } from "../talent/catalog.js";
+import { handleTalentReply, openTalent, openTalentChat, talentCallback } from "./talent-bot.js";
 const labels = {
   home: "\u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644",
   solver: "\u0646\u0627\u0645\u0631\u0627\u0644\u0628",
@@ -25,7 +27,7 @@ const labels = {
   status: "\u0648\u0636\u0639\u06CC\u062A \u062D\u0633\u0627\u0628 \u0648 \u0627\u062A\u0635\u0627\u0644 \u062A\u0644\u06AF\u0631\u0627\u0645",
   about: "\u062F\u0631\u0628\u0627\u0631\u0647 \u0645\u0627",
   sizing: andazTitle,
-  talent: "\u0627\u0633\u062A\u0639\u062F\u0627\u062F\u062A\u0648",
+  talent: talentTitle,
   requests: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627\u06CC \u062B\u0628\u062A\u200C\u0646\u0627\u0645",
   reset: "\u0641\u0631\u0627\u0645\u0648\u0634\u06CC \u0631\u0645\u0632 \u0639\u0628\u0648\u0631",
   services: "\u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627",
@@ -112,7 +114,8 @@ async function telegramWebhook(request) {
           });
         }
       });
-    } else if (callback.data === "notes:link") await openNotesSettings(callback);
+    } else if (typeof callback.data === "string" && callback.data.startsWith("tal:")) await talentCallback(callback);
+    else if (callback.data === "notes:link") await openNotesSettings(callback);
     else if (callback.data === "accounts:csv") {
       if (channel?.type === "private" && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === "string") {
         const chat2 = String(channel.id);
@@ -165,6 +168,7 @@ async function telegramWebhook(request) {
     if (!text) return reply({ ok: true });
     await limit(`telegram:${chat}`, 25);
     if (!await requireMembership(chat, isAdmin)) return reply({ ok: true });
+    if (replied && await handleTalentReply(chat, text, replied)) return reply({ ok: true });
     if (replied && await saveNotesLink(chat, replied.text, text)) return reply({ ok: true });
     if (isAdmin && (text === announcementStatusLabel || command === "/announcement_status")) {
       await showAnnouncementStatus(chat);
@@ -236,7 +240,7 @@ async function telegramWebhook(request) {
     }
     const [account] = await query("portal_profiles", {
       telegram_id: `eq.${chat}`,
-      select: "id,active,review_status",
+      select: "id,active,review_status,role",
       limit: "1"
     });
     const menu = keyboard(chat, Boolean(account));
@@ -330,8 +334,11 @@ async function telegramWebhook(request) {
       await sendReset(chat);
     } else if (text === labels.sizing || command === "/start" && input === "andaz") {
       await openAndaz(chat);
-    } else if (text === labels.talent) {
-      await send("\u0627\u06CC\u0646 \u0633\u0631\u0648\u06CC\u0633 \u0628\u0647 \u0632\u0648\u062F\u06CC \u0627\u0631\u0627\u0626\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F.");
+    } else if (command === "/start" && input?.startsWith(talentChatPrefix)) {
+      const id = input.slice(talentChatPrefix.length);
+      if (!uuidPattern.test(id) || !await openTalentChat(chat, id)) await send("\u0627\u06CC\u0646 \u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+    } else if (text === labels.talent || command === "/talent" || command === "/start" && input === "talent") {
+      await openTalent(chat, account);
     } else if (text === labels.about || text === "\u0631\u0627\u0647\u0646\u0645\u0627" || command === "/about") {
       await send("\u062F\u0633\u062A\u06CC\u0627\u0631 \u0645\u0647\u0646\u062F\u0633\u0627\u0646 \u0635\u0646\u0627\u06CC\u0639 \u062F\u0627\u0646\u0634\u06AF\u0627\u0647 \u0622\u0632\u0627\u062F \u0645\u0634\u0647\u062F", { inline_keyboard: [[link("\u0648\u0631\u0648\u062F \u0628\u0647 \u06A9\u0627\u0646\u0627\u0644 \u062A\u0644\u06AF\u0631\u0627\u0645", "https://t.me/ieaum_club")]] });
     } else if (text === profileLabel || command === "/profile") {

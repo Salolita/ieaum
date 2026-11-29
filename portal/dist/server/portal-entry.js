@@ -1,4 +1,5 @@
 import { digest, setting, token, write } from "./portal-store.js";
+import { talentPath } from "../talent/catalog.js";
 async function createLoginTicket(profileId, chat) {
   const code = token();
   await write("portal_tickets", "POST", {
@@ -12,7 +13,7 @@ async function createLoginTicket(profileId, chat) {
 async function issueLoginLink(profileId, chat, target) {
   const code = await createLoginTicket(profileId, chat);
   if (target !== "solver") {
-    const route = target === "home" ? "/" : target === "presentation" ? "/erae-tori/" : "/panel/";
+    const route = target === "home" ? "/" : target === "presentation" ? "/erae-tori/" : target === "talent" ? talentPath : "/panel/";
     const direct = new URL(route, "https://ieaum.ir");
     direct.hash = new URLSearchParams({ ticket: code }).toString();
     return direct.href;

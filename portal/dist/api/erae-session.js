@@ -5,6 +5,7 @@ import { changeSiteComments, readSiteComments } from "../server/site-comments.js
 import { readSiteContacts, replaceSiteContacts } from "../server/site-contacts.js";
 import { createLoginTicket } from "../server/portal-entry.js";
 import { currentProfile, field, limit, PortalError, readBody, reply, setting } from "../server/portal-store.js";
+import { talentAction } from "../server/talent-store.js";
 const site = "https://ieaum.ir";
 var erae_session_default = {
   async fetch(request) {
@@ -55,6 +56,13 @@ var erae_session_default = {
         return response;
       }
       const content = params.get("siteContent");
+      if (params.get("talent") === "1") {
+        const body2 = await readBody(request, 1e5);
+        const action2 = field(body2, "action");
+        if (!/^talent:(get|save|interest|remove|cancel)$/.test(action2)) return reply({ error: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." }, 400);
+        if (setting("PORTAL_ENABLED") !== "true") return reply({ error: "\u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." }, 503);
+        return await talentAction(request, action2, body2);
+      }
       const input = await readBody(request, content === "contacts" || content === "1" ? 5e4 : void 0);
       if (params.get("siteComments") === "1") return await changeSiteComments(request, input);
       if (params.get("siteManagement") === "1") return await manageSite(request, input);
