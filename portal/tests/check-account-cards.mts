@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handleAccountCallback, handleAccountReason } from '../server/account-actions.ts';
+import { handleAccountCallback, handleAccountReason, manageAccountRow } from '../server/account-actions.ts';
 
 Object.assign(process.env, { TELEGRAM_ADMIN_IDS: '100', TELEGRAM_BOT_TOKEN: 'fixture', SUPABASE_URL: 'https://test.example', SUPABASE_SECRET_KEY: 'fixture' });
 const profileId = '00000000-0000-4000-8000-000000000001';
@@ -37,6 +37,17 @@ const begin = async (operation) => {
   assert.match(edit(10).text, /در انتظار تأیید/);
   return send().reply_markup.inline_keyboard[0];
 };
+
+await manageAccountRow('100',profileId);
+const close = send().reply_markup.inline_keyboard[1][0];
+assert.equal(close.text,'لغو');
+await callback(close.callback_data,9,300);
+assert.equal(edit(9),undefined);
+await callback(close.callback_data,9);
+assert.match(edit(9).text,/مدیریت حساب لغو شد/);
+assert.deepEqual(edit(9).reply_markup.inline_keyboard,[]);
+assert.equal(task,undefined);
+assert.equal(profile.active,true);
 
 let buttons = await begin('disable');
 await callback(buttons[1].callback_data, 11);

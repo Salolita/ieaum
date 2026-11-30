@@ -39,7 +39,8 @@ function editCard(chat: string, messageId: number | undefined, text: string, rep
 function managementButtons(account: AccountDetails) {
   const operation = account.active ? 'disable' : 'enable';
   return { inline_keyboard: [[{ text: operationLabels[operation], callback_data: `acct:${operation}:${account.id}` },
-    { text: 'حذف دائمی', callback_data: `acct:purge:${account.id}` }]] };
+    { text: 'حذف دائمی', callback_data: `acct:purge:${account.id}` }],
+    [{ text: 'لغو', callback_data: `acct:close:${account.id}` }]] };
 }
 
 export async function accountForChat(chat: string) {
@@ -144,6 +145,12 @@ export async function handleAccountCallback(callback: ReviewCallback, refresh: (
   }
 
   if (!uuidPattern.test(id ?? '')) return answer('درخواست معتبر نیست.');
+  if (operation === 'close') {
+    if (!isAdmin) return answer('اجازهٔ انجام این کار را ندارید.');
+    const status = 'مدیریت حساب لغو شد.';
+    await Promise.all([answer(status), editCard(chat, messageId, status)]);
+    return;
+  }
   if (operation === 'yes' || operation === 'no') {
     if (!isAdmin) return answer('اجازهٔ بررسی این درخواست را ندارید.');
     const [task] = await query<ActionRequest[]>('portal_account_actions', { id: `eq.${id}`, expires_at: `gt.${new Date().toISOString()}`, select: actionFields });

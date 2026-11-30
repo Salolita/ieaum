@@ -29,10 +29,13 @@ function editCard(chat, messageId, text, reply_markup = noButtons) {
 }
 function managementButtons(account) {
   const operation = account.active ? "disable" : "enable";
-  return { inline_keyboard: [[
-    { text: operationLabels[operation], callback_data: `acct:${operation}:${account.id}` },
-    { text: "\u062D\u0630\u0641 \u062F\u0627\u0626\u0645\u06CC", callback_data: `acct:purge:${account.id}` }
-  ]] };
+  return { inline_keyboard: [
+    [
+      { text: operationLabels[operation], callback_data: `acct:${operation}:${account.id}` },
+      { text: "\u062D\u0630\u0641 \u062F\u0627\u0626\u0645\u06CC", callback_data: `acct:purge:${account.id}` }
+    ],
+    [{ text: "\u0644\u063A\u0648", callback_data: `acct:close:${account.id}` }]
+  ] };
 }
 async function accountForChat(chat) {
   const [account] = await query("portal_profiles", { telegram_id: `eq.${chat}`, select: profileFields, limit: "1" });
@@ -139,6 +142,12 @@ async function handleAccountCallback(callback, refresh, reset) {
     return;
   }
   if (!uuidPattern.test(id ?? "")) return answer("\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  if (operation === "close") {
+    if (!isAdmin) return answer("\u0627\u062C\u0627\u0632\u0647\u0654 \u0627\u0646\u062C\u0627\u0645 \u0627\u06CC\u0646 \u06A9\u0627\u0631 \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
+    const status = "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628 \u0644\u063A\u0648 \u0634\u062F.";
+    await Promise.all([answer(status), editCard(chat, messageId, status)]);
+    return;
+  }
   if (operation === "yes" || operation === "no") {
     if (!isAdmin) return answer("\u0627\u062C\u0627\u0632\u0647\u0654 \u0628\u0631\u0631\u0633\u06CC \u0627\u06CC\u0646 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
     const [task] = await query("portal_account_actions", { id: `eq.${id}`, expires_at: `gt.${(/* @__PURE__ */ new Date()).toISOString()}`, select: actionFields });
