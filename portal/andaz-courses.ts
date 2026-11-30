@@ -8,7 +8,7 @@ export const andazCategories = [
   {id:'specialty', title:'تخصصی الزامی', credits:66},
   {id:'skills', title:'مهارتی و پروژه', credits:9},
   {id:'elective', title:'انتخابی', credits:22},
-  {id:'prep', title:'پیش‌دانشگاهی', credits:6},
+  {id:'prep', title:'پیش‌دانشگاهی', credits:8},
 ] as const;
 
 type Category = typeof andazCategories[number]['id'];
@@ -87,6 +87,7 @@ const rows: Record<Category, Row[]> = {
     ['24-1','زبان پیش‌دانشگاهی ترکیبی',2,[],[],'ترم اول؛ با قبولی در آزمون تعیین سطح دانشگاه، معاف می‌شود.'],
     ['24-2','ریاضی پیش‌دانشگاهی',2,[],[],'ترم اول'],
     ['24-3','فیزیک پیش‌دانشگاهی',2,[],[],'ترم اول'],
+    ['24-4','فارسی پیش‌دانشگاهی',2],
   ],
 };
 

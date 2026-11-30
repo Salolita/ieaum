@@ -18,6 +18,7 @@ import { andazCallback, openAndaz } from "./andaz-bot.js";
 import { andazTitle } from "../andaz-courses.js";
 import { talentChatPrefix, talentTitle } from "../talent/catalog.js";
 import { handleTalentReply, openTalent, openTalentChat, talentCallback } from "./talent-bot.js";
+import { serviceAccessLabel, setServiceAccessPreference, showServiceAccessMenu } from "./service-access-notices.js";
 const labels = {
   home: "\u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644",
   solver: "\u0646\u0627\u0645\u0631\u0627\u0644\u0628",
@@ -115,6 +116,7 @@ async function telegramWebhook(request) {
         }
       });
     } else if (typeof callback.data === "string" && callback.data.startsWith("tal:")) await talentCallback(callback);
+    else if (callback.data === "service-notice:on" || callback.data === "service-notice:off") await setServiceAccessPreference(callback);
     else if (callback.data === "notes:link") await openNotesSettings(callback);
     else if (callback.data === "accounts:csv") {
       if (channel?.type === "private" && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === "string") {
@@ -222,11 +224,15 @@ async function telegramWebhook(request) {
       return reply({ ok: true });
     }
     if (text === noticesLabel) {
-      const rows = [[weekLabel, todayWeekLabel]];
+      const rows = [[weekLabel, todayWeekLabel], [serviceAccessLabel]];
       if (isAdmin) rows.push([announcementLabel, announcementStatusLabel], [weekSettingsLabel, birthdayLabel]);
       if (chat === ownerTelegram) rows.push([presenceMenuLabel]);
       rows.push([labels.back]);
       await send("\u0646\u0648\u0639 \u0627\u0639\u0644\u0627\u0646 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F.", replyKeyboard(rows));
+      return reply({ ok: true });
+    }
+    if (text === serviceAccessLabel) {
+      await showServiceAccessMenu(chat);
       return reply({ ok: true });
     }
     if (text === todayWeekLabel) {

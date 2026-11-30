@@ -6,6 +6,7 @@ import { readSiteContacts, replaceSiteContacts } from '../server/site-contacts.j
 import { createLoginTicket } from '../server/portal-entry.js';
 import { currentProfile, field, limit, PortalError, readBody, reply, setting } from '../server/portal-store.js';
 import { talentAction } from '../server/talent-store.js';
+import { readNotesLink } from '../server/notes-bot.js';
 
 const site = 'https://ieaum.ir';
 
@@ -17,6 +18,14 @@ export default {
     const origin = mode === 'site' ? setting('PORTAL_ORIGIN') : site;
     const cors = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true', Vary: 'Origin' };
     if (request.method === 'GET' && !transfer) {
+      if (params.get('notes') === '1') {
+        try {
+          if (!await currentProfile(request)) return reply({error:'ابتدا وارد حساب IEAUM شوید.'},401);
+          return reply({url:await readNotesLink()});
+        } catch {
+          return reply({error:'دریافت لینک جزوه‌خونه انجام نشد. دوباره تلاش کنید.'},503);
+        }
+      }
       if (params.get('siteManagement') === '1') {
         try { return await manageSite(request); }
         catch (error) { return error instanceof PortalError ? reply({ error: error.message }, error.status) : reply({ error: 'اطلاعات مدیریت در دسترس نیست.' }, 503); }

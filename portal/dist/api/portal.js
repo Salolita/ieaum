@@ -28,6 +28,7 @@ import { jalaliToISO } from "../client/utils/jalali.js";
 import { accountForChat } from "../server/account-actions.js";
 import { compatibleUsernamePattern, phoneRules, usernamePattern, usernameRules } from "../client/utils/account-fields.js";
 import { readAndaz, setAndazCourse } from "../server/andaz-store.js";
+import { notifyServiceAccess, serviceTarget } from "../server/service-access-notices.js";
 async function endPreviousSession(request) {
   const previous = cookieValue(request);
   if (previous) await write("portal_sessions", "DELETE", void 0, { token_hash: `eq.${digest(previous)}` });
@@ -100,15 +101,10 @@ var portal_default = {
       const ip = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || "unknown";
       if (action === "service:opened") {
         const target = field(body, "target");
-        const name = target === "solver" ? "\u0646\u0627\u0645\u0631\u0627\u0644\u0628" : target === "presentation" ? "\u0627\u0631\u0627\u0626\u0647\u200C\u0637\u0648\u0631\u06CC" : target === "panel" ? "\u067E\u0646\u0644 IEAUM" : null;
-        if (!name) throw new PortalError(400, "\u0633\u0631\u0648\u06CC\u0633 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+        if (!serviceTarget(target)) throw new PortalError(400, "\u0633\u0631\u0648\u06CC\u0633 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
         const profile = await currentProfile(request);
         if (!profile) throw new PortalError(401, "\u0627\u0628\u062A\u062F\u0627 \u0648\u0627\u0631\u062F \u062D\u0633\u0627\u0628 IEAUM \u0634\u0648\u06CC\u062F.");
-        if (profile.telegram_id) {
-          await limit(`service:opened:${profile.id}:${target}`, 1);
-          await sendTelegram("sendMessage", { chat_id: profile.telegram_id, text: `\u0627\u0632 \u0633\u0627\u06CC\u062A \u0648\u0627\u0631\u062F \xAB${name}\xBB \u0634\u062F\u06CC\u062F.` }).catch(() => {
-          });
-        }
+        await notifyServiceAccess(profile.id, profile.telegram_id, target);
         return reply({ ok: true });
       }
       if (action === "profile:get" || action === "profile:save" || action === "profile:password") {

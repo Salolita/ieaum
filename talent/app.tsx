@@ -1,4 +1,5 @@
 import {useEffect, useState, type FormEvent} from 'react';
+import {reportServiceAccess} from '../portal/service-access';
 import {createRoot} from 'react-dom/client';
 import {redeemSiteTicket, takeSiteTicket} from '../portal/client/utils/site-session';
 import {knownTitle, normalizeTopic, talentChatPrefix, talentLoginPath, talentTitle, talentTopics, talentTopicsById, topicGroups, type TopicKind} from '../portal/talent/catalog';
@@ -169,7 +170,10 @@ function App() {
     setBusy(true);setError('');setHttp(undefined);
     let ticketError:unknown;
     if (initialize && ticket) try {await redeemSiteTicket(ticket);} catch (failure) {ticketError=failure;}
-    try {setData((await request('get')).data);}
+    try {
+      setData((await request('get')).data);
+      if (initialize) reportServiceAccess('talent');
+    }
     catch (failure) {
       const code=(failure as TalentError).status;
       setHttp(code);

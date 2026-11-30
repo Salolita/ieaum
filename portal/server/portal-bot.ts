@@ -18,6 +18,7 @@ import {andazCallback, openAndaz} from './andaz-bot.js';
 import {andazTitle} from '../andaz-courses.js';
 import {talentChatPrefix, talentTitle} from '../talent/catalog.js';
 import {handleTalentReply, openTalent, openTalentChat, talentCallback} from './talent-bot.js';
+import {serviceAccessLabel, setServiceAccessPreference, showServiceAccessMenu} from './service-access-notices.js';
 
 const labels = {
   home: 'ورود به پنل', solver: 'نامرالب', quizzes: 'آزمون‌ها', student: 'ساخت حساب دانشجو', teacher: 'ساخت حساب استاد',
@@ -98,6 +99,7 @@ export async function telegramWebhook(request: Request) {
         }
       });
     } else if (typeof callback.data === 'string' && callback.data.startsWith('tal:')) await talentCallback(callback);
+    else if (callback.data === 'service-notice:on' || callback.data === 'service-notice:off') await setServiceAccessPreference(callback);
     else if (callback.data === 'notes:link') await openNotesSettings(callback);
     else if (callback.data === 'accounts:csv') {
       if (channel?.type === 'private' && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === 'string') {
@@ -203,13 +205,14 @@ export async function telegramWebhook(request: Request) {
       return reply({ ok: true });
     }
     if (text === noticesLabel) {
-      const rows = [[weekLabel, todayWeekLabel]];
+      const rows = [[weekLabel, todayWeekLabel], [serviceAccessLabel]];
       if (isAdmin) rows.push([announcementLabel, announcementStatusLabel], [weekSettingsLabel, birthdayLabel]);
       if (chat === ownerTelegram) rows.push([presenceMenuLabel]);
       rows.push([labels.back]);
       await send('نوع اعلان را انتخاب کنید.', replyKeyboard(rows));
       return reply({ ok: true });
     }
+    if (text === serviceAccessLabel) { await showServiceAccessMenu(chat); return reply({ ok: true }); }
     if (text === todayWeekLabel) {
       await showCurrentWeek(chat);
       return reply({ ok: true });

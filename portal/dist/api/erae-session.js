@@ -6,6 +6,7 @@ import { readSiteContacts, replaceSiteContacts } from "../server/site-contacts.j
 import { createLoginTicket } from "../server/portal-entry.js";
 import { currentProfile, field, limit, PortalError, readBody, reply, setting } from "../server/portal-store.js";
 import { talentAction } from "../server/talent-store.js";
+import { readNotesLink } from "../server/notes-bot.js";
 const site = "https://ieaum.ir";
 var erae_session_default = {
   async fetch(request) {
@@ -15,6 +16,14 @@ var erae_session_default = {
     const origin = mode === "site" ? setting("PORTAL_ORIGIN") : site;
     const cors = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true", Vary: "Origin" };
     if (request.method === "GET" && !transfer) {
+      if (params.get("notes") === "1") {
+        try {
+          if (!await currentProfile(request)) return reply({ error: "\u0627\u0628\u062A\u062F\u0627 \u0648\u0627\u0631\u062F \u062D\u0633\u0627\u0628 IEAUM \u0634\u0648\u06CC\u062F." }, 401);
+          return reply({ url: await readNotesLink() });
+        } catch {
+          return reply({ error: "\u062F\u0631\u06CC\u0627\u0641\u062A \u0644\u06CC\u0646\u06A9 \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647 \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F. \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F." }, 503);
+        }
+      }
       if (params.get("siteManagement") === "1") {
         try {
           return await manageSite(request);

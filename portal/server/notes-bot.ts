@@ -2,8 +2,11 @@ import { type ReviewCallback } from './account-review.js';
 import { ownerTelegram } from './presence.js';
 import { limit, query, write } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
+import { notesLabel } from '../notes.js';
+import { accountForChat } from './account-actions.js';
+import { notifyServiceAccess } from './service-access-notices.js';
 
-export const notesLabel = 'جزوه‌خونه';
+export { notesLabel };
 const legacyNotesPrompt = 'لینک گروه جزوات را در پاسخ به همین پیام بفرستید. برای حذف لینک، یک خط تیره بفرستید.';
 const notesPrompt = 'لینک گروه جزوه‌خونه را در پاسخ به همین پیام بفرستید. برای حذف لینک، یک خط تیره بفرستید.';
 
@@ -12,11 +15,15 @@ function groupUrl(value: string) {
   return value;
 }
 
-export async function notesMenu(chat: string) {
+export async function readNotesLink() {
   const [settings] = await query<{ notes_group_url: string | null }[]>('portal_bot_preferences', {
     id: 'eq.1', select: 'notes_group_url', limit: '1',
   });
-  const url = settings?.notes_group_url ? groupUrl(settings.notes_group_url) : null;
+  return settings?.notes_group_url ? groupUrl(settings.notes_group_url) : null;
+}
+
+export async function notesMenu(chat: string) {
+  const url = await readNotesLink();
   const rows = url ? [[{ text: 'ورود به گروه جزوه‌خونه', url }]] : [];
   await telegram('sendMessage', {
     chat_id: chat,
@@ -24,6 +31,10 @@ export async function notesMenu(chat: string) {
     reply_markup: { inline_keyboard: [...rows, ...(chat === ownerTelegram ? [[{ text: 'تنظیم لینک گروه', callback_data: 'notes:link' }]] : [])] },
     link_preview_options: { is_disabled: true },
   });
+  if (url) {
+    const account = await accountForChat(chat).catch(() => null);
+    if (account?.active) await notifyServiceAccess(account.id,chat,'notes');
+  }
 }
 
 export async function openNotesSettings(callback: ReviewCallback) {

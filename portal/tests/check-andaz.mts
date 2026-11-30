@@ -50,11 +50,11 @@ for(const course of courses){
 }
 const catalog=andazProgress(Object.fromEntries(courses.map(course=>[course.id,course.credits])));
 assert.equal(catalog.total,146);
-for (const [category,expected] of [['general',28],['basic',21],['specialty',66],['skills',9],['prep',6]]) {
+for (const [category,expected] of [['general',28],['basic',21],['specialty',66],['skills',9],['prep',8]]) {
   const slots=new Map(courses.filter(course=>course.category===category).map(course=>[course.slot,course.credits]));
   assert.equal([...slots.values()].reduce((sum,credits)=>sum+credits,0),expected,category);
 }
-assert.deepEqual(andazProgress({}).sections.map(section=>section.required),[28,21,66,9,22,6]);
+assert.deepEqual(andazProgress({}).sections.map(section=>section.required),[28,21,66,9,22,8]);
 assert.deepEqual(andazProgress({'16':3,'24-2':2}).sections.map(section=>section.counted),[0,3,0,0,0,2]);
 assert.match(courseRequirements(coursesById.get('18'),{'17':3}),/هم‌نیاز ✓ ریاضی عمومی ۲/);
 assert.match(courseRequirements(coursesById.get('26'),{}),/پیش‌نیاز ریاضی عمومی ۱، جبر خطی/);
@@ -91,4 +91,12 @@ assert.equal(telegram.at(-1).method,'editMessageText');
 assert.match(telegram.at(-1).text,/ویرایش کنی!$/);
 assert.deepEqual(telegram.at(-1).reply_markup.inline_keyboard,[[{text:'برای شروع اینجا کلیک کن',callback_data:'andaz:start'}]]);
 assert.deepEqual(await (await req({action:'andaz:get'})).json(),{passed:{'9b':2,'16':3,'65':3}});
+assert.equal(coursesById.get('24-4')?.title,'فارسی پیش‌دانشگاهی');
+await cb('set:24-4:2');
+const {passed:withPersian} = await (await req({action:'andaz:get'})).json();
+assert.equal(withPersian['24-4'],2);
+assert.equal(andazProgress(withPersian).completed,8);
+assert.equal(andazProgress(withPersian).sections.find(section=>section.id==='prep')?.counted,2);
+assert.equal((await req({action:'andaz:set',course:'24-4',credits:0})).status,200);
+assert.equal((await (await req({action:'andaz:get'})).json()).passed['24-4'],undefined);
 console.log('Andaz catalog, role restrictions, shared selections, elective alternates, credits and Telegram paging verified.');

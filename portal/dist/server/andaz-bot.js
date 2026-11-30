@@ -4,6 +4,7 @@ import { readAndaz, setAndazCourse } from "./andaz-store.js";
 import { limit } from "./portal-store.js";
 import { requireMembership } from "./required-channels.js";
 import { telegram } from "./telegram-delivery.js";
+import { notifyServiceAccess } from "./service-access-notices.js";
 const button = (text, action) => ({ text, callback_data: "andaz:" + action });
 const startButtons = [[button(andazStartLabel, "start")]];
 const pageSize = 5;
@@ -55,6 +56,7 @@ async function andazCallback(callback) {
         [button("\u0644\u063A\u0648 \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A", "cancel")]
       ]
     );
+    await notifyServiceAccess(account.id, chat, "andaz");
     return;
   }
   const category = andazCategories[categoryIndex];

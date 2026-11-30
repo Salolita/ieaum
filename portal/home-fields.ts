@@ -1,5 +1,8 @@
 import {liveCodeLabel, liveCodeUrl} from './live-code.js';
 import {andazPath, andazTitle} from './andaz-courses.js';
+import {notesLabel, notesPath} from './notes.js';
+import {talentPath, talentTitle} from './talent/catalog.js';
+import {uniLudoLabel} from './uniludo/service.js';
 
 export const homeFields = {
   heroLabel: 'معرفی بالای عنوان',
@@ -70,7 +73,7 @@ export function readHomeServices(input: unknown): HomeService[] | null {
       if (typeof value !== 'string' || value.trim().length > homeServiceLimits[key]) return null;
       service[key] = value.trim();
     }
-    if (!service.title || !service.action || !homeLink(service.href)) return null;
+    if (!service.title || Boolean(service.action) !== Boolean(service.href) || (service.href && !homeLink(service.href))) return null;
     output.push(service);
   }
   return output;
@@ -87,11 +90,22 @@ export function homeServices(content: HomeContent): HomeService[] {
     { icon:'⌨', kind:'برنامه‌نویسی', title:liveCodeLabel, detail:'Live Code',
       text:'کد را در یک جلسهٔ آموزشی اجرا کنید و خروجی را همان‌جا ببینید.', action:'ورود به اجرای زنده کد', href:new URL(liveCodeUrl).href },
     { icon:'▤', kind:'برنامهٔ درسی', title:andazTitle, detail:'دمو',
-      text:'درس‌های پاس‌شده را انتخاب کنید و پیشرفت و پیش‌نیازهای برنامهٔ درسی را ببینید.', action:'ورود به انداز برانداز', href:andazPath },
+      text:'پیشرفت درسی را ببینید و دو برنامهٔ آزمایشی برای ترم بعد مقایسه کنید.', action:'ورود به انداز برانداز', href:andazPath },
+    { icon:'▥', kind:'منابع درسی', title:notesLabel, detail:'',
+      text:'از طریق سایت به گروه جزوه‌ها و منابع درسی مهندسی صنایع دسترسی پیدا کنید.', action:'ورود به جزوه‌خونه', href:notesPath },
+    { icon:'✦', kind:'یادگیری همتا', title:talentTitle, detail:'دمو',
+      text:'استعدادتان را ثبت کنید یا برای یادگیری از هم‌دانشگاهی‌ها درخواست بدهید.', action:'ورود به استعدادتو', href:talentPath },
+    { icon:'⚄', kind:'بازی دانشجویی', title:uniLudoLabel, detail:'',
+      text:'با همکلاسی‌ها در مینی‌اپ تلگرام بازی کنید و جایگاهتان را در رنکینگ ببینید.', action:'', href:'' },
   ];
-  const destination = (href: string) => new URL(href,'https://ieaum.ir').href;
-  const missing = defaults.filter(service => !cards.some(card => destination(card.href) === destination(service.href)));
-  return [...cards, ...missing.slice(0,maxHomeServices - cards.length)];
+  const destination = (href: string) => new URL(href,'https://ieaum.ir').href.replace(/\/$/, '');
+  const isMenchak = (card: HomeService) => card.title === uniLudoLabel || card.title === 'منچ صنایع'
+    || (card.href !== '' && destination(card.href) === 'https://ieaum.ir/uni-ludo');
+  const visible = cards.map(card => isMenchak(card) ? {...card, action:'', href:''} : card);
+  const missing = defaults.filter(service => !visible.some(card => service.href
+    ? card.href && destination(card.href) === destination(service.href)
+    : isMenchak(card)));
+  return [...visible, ...missing.slice(0,maxHomeServices - visible.length)];
 }
 export const homeFieldKeys = Object.keys(homeFields) as HomeField[];
 export const longHomeField = (key: HomeField) => key.endsWith('Text') || ['heroIntro', 'entryGuide'].includes(key);

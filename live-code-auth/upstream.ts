@@ -80,6 +80,13 @@ export async function forward(request: Request) {
       headers: {...headers, 'Content-Type': 'application/json', Origin: primary, Cookie: session},
       body: JSON.stringify(data), cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5200),
     });
+    if (response.ok) {
+      await fetch(solver + '/api/erae-session', {
+        method: 'POST', headers: {'Content-Type':'application/json',Origin:primary,Cookie:session},
+        body: JSON.stringify({action:'service:opened',target:'livecode'}),
+        cache:'no-store', redirect:'error', signal:AbortSignal.timeout(1400),
+      }).catch(() => {});
+    }
     const out = new Headers({...responseHeaders, 'Content-Type': 'application/json'});
     return new Response(response.body, {status: response.status, headers: out});
   } catch {

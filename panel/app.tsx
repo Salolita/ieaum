@@ -5,6 +5,7 @@ import { portal } from '../portal/client/utils/portal';
 import { liveCodeContactUrl, liveCodeLabel, liveCodeOffline, liveCodeOnline, liveCodeUrl } from '../portal/live-code';
 import {andazPath, andazTitle} from '../portal/andaz-courses';
 import {talentPath, talentTitle} from '../portal/talent/catalog';
+import {notesLabel, notesPath, notesSiteNotice} from '../portal/notes';
 import { uniLudoBot, uniLudoLabel, uniLudoTelegramOnly } from '../portal/uniludo/service';
 import { botReset, botSignup } from '../portal/client/utils/entry';
 import { loadPanelProfile, redeemSiteTicket, restoreFromSolver, takeSiteTicket } from '../portal/client/utils/site-session';
@@ -13,7 +14,8 @@ import './style.css';
 
 const ticket = takeSiteTicket();
 const liveCodePopupNotice = 'برای باز کردن اجرای زنده کد در تب جدید، روی لینک زیر بزنید.';
-const returnToTalent = new URLSearchParams(location.search).get('next') === 'talent';
+const destination = new URLSearchParams(location.search).get('next');
+const returnToService = destination === 'talent' ? talentPath : destination === 'notes' ? notesPath : null;
 const input = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2';
 
 function Panel() {
@@ -31,15 +33,15 @@ function Panel() {
       if (!profile && !sessionStorage.getItem('ieaum-logged-out') && await restoreFromSolver().catch(() => false)) {
         profile = await loadPanelProfile<Account>();
       }
-      if (profile && returnToTalent) { location.replace(talentPath); return; }
+      if (profile && returnToService) { location.replace(returnToService); return; }
       setAccount(profile);
     }
     load().catch((failure: Error) => { setError(failure.message); setAccount(null); });
   }, []);
 
   useEffect(() => {
-    if (account && !ticket) void portal({ action: 'service:opened', target: 'panel' }).catch(() => {});
-  }, [account]);
+    if (account) void portal({ action: 'service:opened', target: quizManagement ? 'quizzes' : 'panel' }).catch(() => {});
+  }, [account,quizManagement]);
 
   useEffect(() => {
     setCanManage(false);
@@ -59,7 +61,7 @@ function Panel() {
       const profile = await loadPanelProfile<Account>();
       if (!profile) throw new Error('نشست ورود برقرار نشد. دوباره وارد شوید.');
       sessionStorage.removeItem('ieaum-logged-out');
-      if (returnToTalent) { location.replace(talentPath); return; }
+      if (returnToService) { location.replace(returnToService); return; }
       setAccount(profile);
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
@@ -93,6 +95,7 @@ function Panel() {
       <button type="button" className="live-code-entry" disabled={checkingLiveCode}
         aria-busy={checkingLiveCode} onClick={() => void openLiveCode()}>{liveCodeLabel}</button>
       <button type="button" onClick={() => setAlert(uniLudoTelegramOnly)}>{uniLudoLabel}</button>
+      <button type="button" onClick={() => setAlert(notesSiteNotice)}>{notesLabel}</button>
     </nav>}
     {account && canManage && <div className="panel-admin">
       <hr />
@@ -106,6 +109,7 @@ function Panel() {
         {alert === liveCodePopupNotice && <> <a href={liveCodeUrl} target="_blank" rel="noopener noreferrer">{liveCodeLabel} ↗</a></>}
         {alert === liveCodeOffline && <> برای فعال‌سازی این بخش با <a href={liveCodeContactUrl}>مدیر</a> هماهنگ کنید.</>}
         {alert === uniLudoTelegramOnly && <><br /><a href={uniLudoBot} target="_blank" rel="noopener noreferrer">باز کردن ربات تلگرام ↗</a></>}
+        {alert === notesSiteNotice && <><br /><a href={notesPath} target="_blank" rel="noopener noreferrer">ورود به جزوه‌خونه ↗</a></>}
       </p><button type="button" aria-label="بستن اعلان" onClick={() => setAlert('')}>×</button>
     </div>}
     <main className="account-ui text-slate-900">

@@ -321,12 +321,16 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
           <p>{quiz.questionCount?.toLocaleString('fa-IR')} سؤال. شمارش زمان با زدن دکمه شروع می‌شود.</p>
           <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
             const data = await portal<{ expiresAt: string; serverNow: number; content: Question[] }>({ action: 'quiz:start', id: quiz.id });
+            void portal({action:'service:opened',target:'quizzes'}).catch(() => {});
             selectedQuiz.current = quiz.id;
             setClockOffset(data.serverNow - Date.now());
             setQuizzes((previous) => previous.map((item) => item.id === quiz.id ? { ...item, expiresAt: data.expiresAt, content: data.content } : item));
           })}>شروع آزمون</button>
         </div> :
-        <form className="space-y-3" onFocus={() => { selectedQuiz.current = quiz.id; }} onSubmit={(event) => {
+        <form className="space-y-3" onFocus={() => {
+          if (selectedQuiz.current !== quiz.id) void portal({action:'service:opened',target:'quizzes'}).catch(() => {});
+          selectedQuiz.current = quiz.id;
+        }} onSubmit={(event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           void perform(async () => {

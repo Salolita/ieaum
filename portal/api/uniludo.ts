@@ -6,6 +6,7 @@ import { TEAM_ORDER, type TeamId } from '../uniludo/constants.js';
 import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, rollDice, type GameConfig } from '../uniludo/rules.js';
 import type { RankedMatch, RankingRow } from '../uniludo/service.js';
 import { onlineGame, synchronizedRoomActions } from '../server/uniludo-online.js';
+import { notifyServiceAccess } from '../server/service-access-notices.js';
 
 const origin = 'https://ieaum.ir';
 const noAccount = 'برای بازی، حساب فعال IEAUM را به همین تلگرام متصل کنید.';
@@ -74,10 +75,15 @@ export default {
         if (!account?.active) return reply({error: noAccount}, 403);
         await limit('uniludo:session:' + account.id, 18);
         return reply({ token: openSession(chat, account.id), name: `${account.first_name} ${account.last_name}`.trim(),
-          match: await current(account.id), student: account.role === 'student' });
+            match: await current(account.id), student: account.role === 'student' });
       }
 
       const { chat, profileId } = readSession(request);
+        if (action === 'service-opened') {
+          const account = await accountForChat(chat);
+          if (account?.active && account.id === profileId) await notifyServiceAccess(profileId,chat,'menchak');
+          return reply({ok:true});
+        }
       if (synchronizedRoomActions.includes(action)) return await onlineGame(profileId,action,body,chat);
       const account = await accountForChat(chat);
       if (!account?.active || account.id !== profileId) return reply({error: noAccount}, 403);

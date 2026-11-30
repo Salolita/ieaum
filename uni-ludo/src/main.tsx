@@ -34,7 +34,11 @@ function UniLudo() {
       setStatus('در حال بررسی حساب IEAUM…');
       setChecking(true);
       void gameRequest<GameSession>('session', {initData})
-        .then(value => { if (active) setSession(value); })
+        .then(value => {
+          if (!active) return;
+          setSession(value);
+          void gameRequest('service-opened',{},value.token,true).catch(() => {});
+        })
         .catch(failure => { if (active) setStatus(failure.message); })
         .finally(() => { if (active) setChecking(false); });
     }

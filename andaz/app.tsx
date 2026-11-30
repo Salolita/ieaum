@@ -4,6 +4,7 @@ import {andazCategories, andazDigits, andazIntro, andazStartLabel, andazSummary,
   andazTitle, courseRequirements, courses, type Course, type PassedCourses} from '../portal/andaz-courses';
 import {TermPlanner} from './TermPlanner';
 import {interdisciplinaryCredits} from './planner';
+import {reportServiceAccess} from '../portal/service-access';
 import './style.css';
 
 async function request(action: string, course?: string, credits?: number) {
@@ -44,6 +45,9 @@ function Andaz() {
   const [login,setLogin] = useState(false);
   const [planning,setPlanning] = useState(planningEntry);
   const [accountId,setAccountId] = useState<string>();
+  const hasAccess = Boolean(passed);
+
+  useEffect(() => {if (hasAccess) reportServiceAccess('andaz');}, [hasAccess]);
 
   async function update(course?: Course, value?: number) {
     if (busy) return;

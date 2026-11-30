@@ -96,7 +96,7 @@ async function ownedRooms(signal?: AbortSignal) {
 }
 
 function announceWebsiteEntry() {
-  if (!handoffTicket) void account({ action: 'service:opened', target: 'presentation' }).catch(() => {});
+  void account({ action: 'service:opened', target: 'presentation' }).catch(() => {});
 }
 
 function Copy({ label, value }: { label: string; value: string }) {

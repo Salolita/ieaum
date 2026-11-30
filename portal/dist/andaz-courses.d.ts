@@ -25,7 +25,7 @@ export declare const andazCategories: readonly [{
 }, {
     readonly id: 'prep';
     readonly title: 'پیش‌دانشگاهی';
-    readonly credits: 6;
+    readonly credits: 8;
 }];
 type Category = typeof andazCategories[number]['id'];
 export type Course = {
@@ -49,7 +49,7 @@ export declare function andazProgress(passed: PassedCourses): {
         title: "انتخابی" | "تخصصی الزامی" | "عمومی و معارف" | "مهارتی و پروژه" | "پایه" | "پیش‌دانشگاهی";
         selected: number;
         counted: number;
-        required: 6 | 9 | 21 | 22 | 28 | 66;
+        required: 8 | 9 | 21 | 22 | 28 | 66;
     }[];
     total: number;
     completed: number;

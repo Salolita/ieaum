@@ -44,7 +44,8 @@ function renderCards(services: HomeService[]) {
     const text = document.createElement('p');
     text.textContent = service.text;
     const link = document.createElement('a');
-    link.href = homeLink(service.href) ?? '/';
+    const href = homeLink(service.href);
+    if (href) link.href = href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     const label = document.createElement('span');
@@ -59,7 +60,7 @@ function renderCards(services: HomeService[]) {
     if (top.childElementCount) card.append(top);
     card.append(title);
     if (service.text) card.append(text);
-    card.append(link);
+    if (href && service.action) card.append(link);
     return card;
   }));
 }
@@ -74,7 +75,7 @@ function renderCardEditor() {
     for (const key of cardKeys) {
       const label = document.createElement('label');
       const input = document.createElement(key === 'text' ? 'textarea' : 'input');
-      input.required = ['title', 'action', 'href'].includes(key);
+      input.required = key === 'title';
       input.maxLength = homeServiceLimits[key];
       input.value = service[key];
       if (key === 'href') { input.dir = 'ltr'; input.inputMode = 'url'; }
@@ -233,7 +234,7 @@ form.addEventListener('submit', async (event) => {
   status.textContent = '';
   try {
     const services = readHomeServices(draft);
-    if (!services) throw new Error('عنوان، متن دکمه و نشانی داخلی یا HTTPS هر سرویس را بررسی کنید.');
+    if (!services) throw new Error('عنوان هر سرویس را وارد کنید. برای کارت دارای دکمه، هم متن دکمه و هم نشانی داخلی یا HTTPS را بنویسید.');
     const sections = readHomeSections(sectionDraft);
     if (!sections) throw new Error('عنوان و متن بخش‌ها را کامل کنید.');
     const legacy = { ...content };

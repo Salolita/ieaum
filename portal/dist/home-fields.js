@@ -1,5 +1,8 @@
 import { liveCodeLabel, liveCodeUrl } from "./live-code.js";
 import { andazPath, andazTitle } from "./andaz-courses.js";
+import { notesLabel, notesPath } from "./notes.js";
+import { talentPath, talentTitle } from "./talent/catalog.js";
+import { uniLudoLabel } from "./uniludo/service.js";
 const homeFields = {
   heroLabel: "\u0645\u0639\u0631\u0641\u06CC \u0628\u0627\u0644\u0627\u06CC \u0639\u0646\u0648\u0627\u0646",
   heroTitle: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0635\u0644\u06CC",
@@ -66,7 +69,7 @@ function readHomeServices(input) {
       if (typeof value !== "string" || value.trim().length > homeServiceLimits[key]) return null;
       service[key] = value.trim();
     }
-    if (!service.title || !service.action || !homeLink(service.href)) return null;
+    if (!service.title || Boolean(service.action) !== Boolean(service.href) || service.href && !homeLink(service.href)) return null;
     output.push(service);
   }
   return output;
@@ -93,14 +96,43 @@ function homeServices(content) {
       kind: "\u0628\u0631\u0646\u0627\u0645\u0647\u0654 \u062F\u0631\u0633\u06CC",
       title: andazTitle,
       detail: "\u062F\u0645\u0648",
-      text: "\u062F\u0631\u0633\u200C\u0647\u0627\u06CC \u067E\u0627\u0633\u200C\u0634\u062F\u0647 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F \u0648 \u067E\u06CC\u0634\u0631\u0641\u062A \u0648 \u067E\u06CC\u0634\u200C\u0646\u06CC\u0627\u0632\u0647\u0627\u06CC \u0628\u0631\u0646\u0627\u0645\u0647\u0654 \u062F\u0631\u0633\u06CC \u0631\u0627 \u0628\u0628\u06CC\u0646\u06CC\u062F.",
+      text: "\u067E\u06CC\u0634\u0631\u0641\u062A \u062F\u0631\u0633\u06CC \u0631\u0627 \u0628\u0628\u06CC\u0646\u06CC\u062F \u0648 \u062F\u0648 \u0628\u0631\u0646\u0627\u0645\u0647\u0654 \u0622\u0632\u0645\u0627\u06CC\u0634\u06CC \u0628\u0631\u0627\u06CC \u062A\u0631\u0645 \u0628\u0639\u062F \u0645\u0642\u0627\u06CC\u0633\u0647 \u06A9\u0646\u06CC\u062F.",
       action: "\u0648\u0631\u0648\u062F \u0628\u0647 \u0627\u0646\u062F\u0627\u0632 \u0628\u0631\u0627\u0646\u062F\u0627\u0632",
       href: andazPath
+    },
+    {
+      icon: "\u25A5",
+      kind: "\u0645\u0646\u0627\u0628\u0639 \u062F\u0631\u0633\u06CC",
+      title: notesLabel,
+      detail: "",
+      text: "\u0627\u0632 \u0637\u0631\u06CC\u0642 \u0633\u0627\u06CC\u062A \u0628\u0647 \u06AF\u0631\u0648\u0647 \u062C\u0632\u0648\u0647\u200C\u0647\u0627 \u0648 \u0645\u0646\u0627\u0628\u0639 \u062F\u0631\u0633\u06CC \u0645\u0647\u0646\u062F\u0633\u06CC \u0635\u0646\u0627\u06CC\u0639 \u062F\u0633\u062A\u0631\u0633\u06CC \u067E\u06CC\u062F\u0627 \u06A9\u0646\u06CC\u062F.",
+      action: "\u0648\u0631\u0648\u062F \u0628\u0647 \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647",
+      href: notesPath
+    },
+    {
+      icon: "\u2726",
+      kind: "\u06CC\u0627\u062F\u06AF\u06CC\u0631\u06CC \u0647\u0645\u062A\u0627",
+      title: talentTitle,
+      detail: "\u062F\u0645\u0648",
+      text: "\u0627\u0633\u062A\u0639\u062F\u0627\u062F\u062A\u0627\u0646 \u0631\u0627 \u062B\u0628\u062A \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0628\u0631\u0627\u06CC \u06CC\u0627\u062F\u06AF\u06CC\u0631\u06CC \u0627\u0632 \u0647\u0645\u200C\u062F\u0627\u0646\u0634\u06AF\u0627\u0647\u06CC\u200C\u0647\u0627 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u062F\u0647\u06CC\u062F.",
+      action: "\u0648\u0631\u0648\u062F \u0628\u0647 \u0627\u0633\u062A\u0639\u062F\u0627\u062F\u062A\u0648",
+      href: talentPath
+    },
+    {
+      icon: "\u2684",
+      kind: "\u0628\u0627\u0632\u06CC \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC",
+      title: uniLudoLabel,
+      detail: "",
+      text: "\u0628\u0627 \u0647\u0645\u06A9\u0644\u0627\u0633\u06CC\u200C\u0647\u0627 \u062F\u0631 \u0645\u06CC\u0646\u06CC\u200C\u0627\u067E \u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0627\u0632\u06CC \u06A9\u0646\u06CC\u062F \u0648 \u062C\u0627\u06CC\u06AF\u0627\u0647\u062A\u0627\u0646 \u0631\u0627 \u062F\u0631 \u0631\u0646\u06A9\u06CC\u0646\u06AF \u0628\u0628\u06CC\u0646\u06CC\u062F.",
+      action: "",
+      href: ""
     }
   ];
-  const destination = (href) => new URL(href, "https://ieaum.ir").href;
-  const missing = defaults.filter((service) => !cards.some((card) => destination(card.href) === destination(service.href)));
-  return [...cards, ...missing.slice(0, maxHomeServices - cards.length)];
+  const destination = (href) => new URL(href, "https://ieaum.ir").href.replace(/\/$/, "");
+  const isMenchak = (card) => card.title === uniLudoLabel || card.title === "\u0645\u0646\u0686 \u0635\u0646\u0627\u06CC\u0639" || card.href !== "" && destination(card.href) === "https://ieaum.ir/uni-ludo";
+  const visible = cards.map((card) => isMenchak(card) ? { ...card, action: "", href: "" } : card);
+  const missing = defaults.filter((service) => !visible.some((card) => service.href ? card.href && destination(card.href) === destination(service.href) : isMenchak(card)));
+  return [...visible, ...missing.slice(0, maxHomeServices - visible.length)];
 }
 const homeFieldKeys = Object.keys(homeFields);
 const longHomeField = (key) => key.endsWith("Text") || ["heroIntro", "entryGuide"].includes(key);

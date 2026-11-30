@@ -1,0 +1,2 @@
+.notes-page main { flex: 1; width: min(calc(100% - 28px), 54rem); align-content: start; }
+.notes-page [hidden] { display: none; }
