@@ -155,7 +155,7 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
     const offset = manager ? Number(body.offset ?? 0) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5000) throw new PortalError(422, 'صفحهٔ آزمون‌ها معتبر نیست.');
     const quizzes = await query<Quiz[]>('portal_quizzes', {
-      ...(teacher ? own : visible), select: quizFields + (manager ? ',portal_profiles(first_name,last_name)' : ''),
+      ...(teacher ? own : visible), select: quizFields + (manager ? ',portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)' : ''),
       order: manager ? 'created_at.desc,id.desc' : 'created_at.desc', limit: manager ? '51' : '50',
       ...(offset ? { offset: String(offset) } : {}),
     });

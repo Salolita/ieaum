@@ -84,6 +84,7 @@ await assert.rejects(quizAction('quiz:list',{management:true},student),{status:4
 assert.equal((await quizAction('quiz:list',{management:true,offset:50},manager)).quizzes.length,1);
 assert.equal(quizFilter.get('owner_id'),null);
 assert.equal(quizFilter.get('offset'),'50');
+assert.ok(quizFilter.get('select').endsWith(',portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)'));
 process.env.TELEGRAM_ADMIN_IDS = '777,8592192595';
 const admin = {...teacher,telegram_id:'777'};
 assert.equal(quizManager(admin),true);
@@ -91,6 +92,7 @@ assert.equal((await quizAction('quiz:list',{management:true},admin)).quizzes.len
 await assert.rejects(quizAction('quiz:list',{management:true},{...teacher,telegram_id:'8592192595'}),{status:403});
 await quizAction('quiz:list',{},teacher);
 assert.equal(quizFilter.get('owner_id'),'eq.'+id);
+assert.ok(!quizFilter.get('select').includes('portal_profiles'));
 const otherTeacher={...teacher,id:manager.id};
 await assert.rejects(quizAction('quiz:groups',{},student),{status:403});
 assert.deepEqual((await quizAction('quiz:group-save',{name:'گروه آمار',audience:'sample'},teacher)).group,{id:groupId,name:'گروه آمار'});

@@ -148,7 +148,7 @@ async function quizAction(action, body, profile) {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5e3) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     const quizzes = await query("portal_quizzes", {
       ...teacher ? own : visible,
-      select: quizFields + (manager ? ",portal_profiles(first_name,last_name)" : ""),
+      select: quizFields + (manager ? ",portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)" : ""),
       order: manager ? "created_at.desc,id.desc" : "created_at.desc",
       limit: manager ? "51" : "50",
       ...offset ? { offset: String(offset) } : {}
