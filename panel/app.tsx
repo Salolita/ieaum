@@ -15,7 +15,9 @@ import './style.css';
 const ticket = takeSiteTicket();
 const liveCodePopupNotice = 'برای باز کردن اجرای زنده کد در تب جدید، روی لینک زیر بزنید.';
 const destination = new URLSearchParams(location.search).get('next');
-const returnToService = destination === 'talent' ? talentPath : destination === 'notes' ? notesPath : null;
+const quizManagement = new URLSearchParams(location.search).get('quizzes') === 'manage';
+const returnToService = quizManagement ? '/management/?view=quizzes'
+  : destination === 'talent' ? talentPath : destination === 'notes' ? notesPath : null;
 const input = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2';
 
 function Panel() {
@@ -25,7 +27,6 @@ function Panel() {
   const [busy, setBusy] = useState(false);
   const [canManage, setCanManage] = useState(false);
   const [canManageQuizzes, setCanManageQuizzes] = useState(false);
-  const quizManagement = new URLSearchParams(location.search).get('quizzes') === 'manage';
   const [checkingLiveCode, setCheckingLiveCode] = useState(false);
   useEffect(() => {
     async function load() {
@@ -121,7 +122,7 @@ function Panel() {
       </p><button type="button" aria-label="بستن اعلان" onClick={() => setAlert('')}>×</button>
     </div>}
     <main className="account-ui text-slate-900">
-      {account ? <AccountPanel key={String(quizManagement && canManageQuizzes)} account={account} managingQuizzes={quizManagement && canManageQuizzes} onLogout={() => { sessionStorage.setItem('ieaum-logged-out', '1'); setAccount(null); }} />
+      {account ? <AccountPanel account={account} onLogout={() => { sessionStorage.setItem('ieaum-logged-out', '1'); setAccount(null); }} />
         : <section className="solver-panel mx-auto max-w-lg space-y-4 p-5 sm:p-7">
           <h1 className="service-page-title">ورود به پنل <bdi>IEAUM</bdi></h1>
           {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}

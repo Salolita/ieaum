@@ -22,14 +22,17 @@
       <div class="actions">
         <button class="button secondary" type="button" data-view="rooms">ارائه‌های کاربران</button>
         <button class="button secondary" type="button" data-view="report">گزارش خروج از جلسه</button>
-        <a class="button secondary" href="/panel/?quizzes=manage">مدیریت آزمون‌ها</a>
+        <button class="button secondary" type="button" data-view="quizzes">مدیریت آزمون‌ها</button>
       </div>
-      <label id="management-date" hidden>تاریخ گزارش <input type="date" id="report-day"></label>
-      <div id="management-list" aria-live="polite"></div>
-      <div class="actions">
-        <button class="button secondary" type="button" id="page-prev" disabled>صفحهٔ قبل</button>
-        <button class="button secondary" type="button" id="page-next" disabled>صفحهٔ بعد</button>
+      <div id="management-records">
+        <label id="management-date" hidden>تاریخ گزارش <input type="date" id="report-day"></label>
+        <div id="management-list" aria-live="polite"></div>
+        <div class="actions">
+          <button class="button secondary" type="button" id="page-prev" disabled>صفحهٔ قبل</button>
+          <button class="button secondary" type="button" id="page-next" disabled>صفحهٔ بعد</button>
+        </div>
       </div>
+      <div id="management-quizzes" class="account-ui" hidden></div>
     </div>
   </main>
   <footer class="ieaum-footer">

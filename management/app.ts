@@ -14,7 +14,12 @@ const dateControl = document.querySelector<HTMLElement>('#management-date')!;
 const previous = document.querySelector<HTMLButtonElement>('#page-prev')!;
 const next = document.querySelector<HTMLButtonElement>('#page-next')!;
 const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-view]'));
-let view = new URLSearchParams(location.search).get('view') === 'report' ? 'report' : 'rooms';
+const records = document.querySelector<HTMLElement>('#management-records')!;
+const quizzes = document.querySelector<HTMLElement>('#management-quizzes')!;
+const login = document.querySelector<HTMLAnchorElement>('#management-login')!;
+const managementView = (value: string | null | undefined) => value === 'report' || value === 'quizzes' ? value : 'rooms';
+let view = managementView(new URLSearchParams(location.search).get('view'));
+let quizzesMounted = false;
 let page = 1;
 let latest = 0;
 
@@ -113,9 +118,23 @@ async function load() {
   const serial = ++latest;
   const scope = view;
   status.textContent = 'در حال بارگذاری…';
+  buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === scope)));
+  records.hidden = scope === 'quizzes';
+  quizzes.hidden = !records.hidden;
+  if (scope === 'quizzes') {
+    try {
+      if (!quizzesMounted) {
+        const { mountQuizManagement } = await import('./quizzes');
+        if (serial !== latest) return;
+        mountQuizManagement(quizzes);
+        quizzesMounted = true;
+      }
+      status.textContent = '';
+    } catch (failure) { if (serial === latest) error(failure); }
+    return;
+  }
   dateControl.hidden = scope !== 'report';
   previous.disabled = next.disabled = true;
-  buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === scope)));
   list.replaceChildren();
   try {
     const data = await request<{ rooms?: Room[]; rows?: Event[]; more: boolean; day?: string }>(
@@ -130,19 +149,28 @@ async function load() {
     status.textContent = '';
   } catch (failure) { if (serial === latest) error(failure); }
 }
-buttons.forEach((button) => button.addEventListener('click', () => { view = button.dataset.view!; page = 1; void load(); }));
+buttons.forEach((button) => button.addEventListener('click', () => {
+  view = managementView(button.dataset.view);
+  page = 1;
+  const url = new URL(location.href);
+  if (view === 'rooms') url.searchParams.delete('view');
+  else url.searchParams.set('view', view);
+  history.replaceState(null, '', url);
+  void load();
+}));
 day.addEventListener('change', () => { page = 1; void load(); });
 previous.addEventListener('click', () => { page--; void load(); });
 next.addEventListener('click', () => { page++; void load(); });
 void request<{ canManage: boolean; canManageQuizzes: boolean }>('&scope=access').then((result) => {
-  if (!result.canManage) {
-    if (result.canManageQuizzes) {
-      location.replace('/panel/?quizzes=manage');
-      return;
-    }
+  if (!result.canManage && !result.canManageQuizzes) {
     status.textContent = 'این بخش مخصوص مدیر IEAUM است.';
-    document.querySelector<HTMLElement>('#management-login')!.hidden = false;
+    if (view === 'quizzes') login.href = '/panel/?quizzes=manage';
+    login.hidden = false;
     return;
+  }
+  if (!result.canManage) {
+    view = 'quizzes';
+    for (const button of buttons) button.hidden = button.dataset.view !== 'quizzes';
   }
   content.hidden = false;
   void load();

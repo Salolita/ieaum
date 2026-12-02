@@ -1,4 +1,6 @@
 .management { padding-block: 1.5rem 3rem; min-height: 55vh; }
+.management [hidden] { display: none; }
+#management-quizzes { margin-block-start: 1rem; }
 .management .actions { margin-block: .65rem; }
 .management button { font: inherit; color: inherit; cursor: pointer; }
 .management button[aria-pressed="true"] { border-color: var(--lavender); }
