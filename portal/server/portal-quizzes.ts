@@ -1,4 +1,5 @@
-import { field, limit, PortalError, query, rpc, uuidPattern, write, type Profile } from './portal-store.js';
+import { field, limit, PortalError, query, rpc, studentNumber, uuidPattern, write, type Profile } from './portal-store.js';
+import { admins } from './account-review.js';
 import { ownerAccount, recordDeparture } from './presence.js';
 import { telegram } from './telegram-delivery.js';
 import { endOfQuizDate, formatQuizTime, quizDate } from '../client/utils/quiz-time.js';
@@ -7,10 +8,12 @@ interface Question { prompt: string; options: string[]; correct: number }
 interface Quiz {
   id: string; title: string; published: boolean; content: Question[]; audience: string[];
   course_name: string | null; deadline_at: string | null; duration_minutes: number | null;
+  portal_profiles?: { first_name: string; last_name: string };
+  quiz_version?: string;
 }
-interface Student { username: string; first_name: string; last_name: string; telegram_id?: string | null; id?: string }
+interface Student { username: string; first_name: string; last_name: string; student_number?: string | null; telegram_id?: string | null; id?: string }
 interface StudentGroup { id: string; name: string; student_ids: string[] }
-const quizFields = 'id,title,published,content,audience,course_name,deadline_at,duration_minutes';
+const quizFields = 'id,title,published,content,audience,course_name,deadline_at,duration_minutes,quiz_version';
 
 const usernamePattern = /^[a-z0-9_][a-z0-9_.-]{2,31}$/;
 
@@ -91,8 +94,12 @@ async function publishedNotice(quiz: Quiz, teacher: Profile) {
   return { sent, unlinked: students.length - contacts.length, failed: contacts.length - sent, inactive: quiz.audience.length - students.length };
 }
 
+export const quizManager = (profile: Profile | null) =>
+  Boolean(profile && (ownerAccount(profile) ||
+    (profile.telegram_id && process.env.TELEGRAM_ADMIN_IDS?.trim() && admins().includes(profile.telegram_id))));
+
 export async function quizAction(action: string, body: Record<string, unknown>, profile: Profile) {
-  const manager = body.management === true && ownerAccount(profile);
+  const manager = body.management === true && quizManager(profile);
   if (body.management === true && !manager) throw new PortalError(403, 'دسترسی مدیر IEAUM لازم است.');
   const teacher = profile.role === 'teacher' || manager;
   const own: Record<string, string> = manager ? {} : { owner_id: `eq.${profile.id}` };
@@ -121,15 +128,18 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
     return studentGroups(action, body, profile.id);
   }
   if (action === 'quiz:students' && teacher) {
-    const term = field(body, 'search').trim().toLowerCase();
+    const term = studentNumber(field(body, 'search')).toLowerCase().replace(/\s+/gu, ' ');
     // PostgREST treats punctuation in an OR filter as syntax.
     if (term.length > 80 || /[^\p{L}\p{M}\p{N} ._\u200c-]/u.test(term)) return { students: [], more: false };
     const offset = Number(body.offset ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0) throw new PortalError(422, 'صفحهٔ فهرست معتبر نیست.');
-    const match = `ilike.*${term.replaceAll('_', '\\_')}*`;
+    const filters = term.split(' ').filter(Boolean).map(part => {
+      const match = `ilike.*${part.replaceAll('_', '\\_')}*`;
+      return `or(username.${match},first_name.${match},last_name.${match},student_number.${match})`;
+    });
     const students = await query<Student[]>('portal_profiles', {
-      role: 'eq.student', active: 'eq.true', select: 'username,first_name,last_name', order: 'username.asc',
-      ...(term ? { or: `(username.${match},first_name.${match},last_name.${match})` } : {}),
+      role: 'eq.student', active: 'eq.true', select: 'username,first_name,last_name,student_number', order: 'username.asc',
+      ...(filters.length ? { and: `(${filters.join(',')})` } : {}),
       limit: '31', offset: String(offset),
     });
     return { students: students.slice(0, 30), more: students.length > 30 };
@@ -145,7 +155,7 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
     const offset = manager ? Number(body.offset ?? 0) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5000) throw new PortalError(422, 'صفحهٔ آزمون‌ها معتبر نیست.');
     const quizzes = await query<Quiz[]>('portal_quizzes', {
-      ...(teacher ? own : visible), select: quizFields,
+      ...(teacher ? own : visible), select: quizFields + (manager ? ',portal_profiles(first_name,last_name)' : ''),
       order: manager ? 'created_at.desc,id.desc' : 'created_at.desc', limit: manager ? '51' : '50',
       ...(offset ? { offset: String(offset) } : {}),
     });
@@ -197,10 +207,16 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
     if (action === 'quiz:update') {
       const id = field(body, 'id');
       if (!uuidPattern.test(id)) throw new PortalError(422, 'آزمون معتبر نیست.');
+      if (manager) {
+        if (!await rpc<boolean>('portal_edit_quiz_as_manager', { p_quiz: id, p_values: draft })) {
+          throw new PortalError(409, 'اگر آزمون شروع شده یا پاسخ دارد، پیش از ویرایش آن را بازنشانی کنید.');
+        }
+        return { ok: true };
+      }
       const updated = await write<{ id: string }[]>('portal_quizzes', 'PATCH', draft, {
         id: `eq.${id}`, ...own, published: 'eq.false', select: 'id',
       });
-      if (!updated.length) throw new PortalError(409, manager ? 'این آزمون دیگر پیش‌نویس نیست.' : 'فقط پیش‌نویس‌های خودتان قابل ویرایش‌اند.');
+      if (!updated.length) throw new PortalError(409, 'فقط پیش‌نویس‌های خودتان قابل ویرایش‌اند.');
     } else {
       await write('portal_quizzes', 'POST', { owner_id: profile.id, ...draft });
     }
@@ -211,6 +227,10 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
   if (!uuidPattern.test(id)) throw new PortalError(422, 'آزمون معتبر نیست.');
   const [quiz] = await query<Quiz[]>('portal_quizzes', { id: `eq.${id}`, ...(teacher ? own : visible), select: quizFields });
   if (!quiz) throw new PortalError(404, 'آزمون در دسترس نیست.');
+  if (!teacher && (action === 'quiz:start' || action === 'quiz:submit') &&
+    body.version !== undefined && body.version !== quiz.quiz_version) {
+    throw new PortalError(409, 'آزمون تغییر کرده است. صفحه را تازه‌سازی کنید.');
+  }
   if (action === 'quiz:publish' && teacher) {
     if (quiz.deadline_at && Date.parse(quiz.deadline_at) <= Date.now()) throw new PortalError(422, 'مهلت آزمون گذشته است. ابتدا پیش‌نویس را ویرایش کنید.');
     const [published] = await write<(Quiz & { owner_id?: string })[]>('portal_quizzes', 'PATCH', { published: true }, {
@@ -230,9 +250,13 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
     if (!closed.length) throw new PortalError(409, 'این آزمون دیگر باز نیست.');
     return { ok: true };
   }
-  if (manager && action === 'quiz:delete-draft') {
+  if (manager && action === 'quiz:reset') {
+    if (!await rpc<boolean>('portal_reset_quiz', { p_quiz: id })) throw new PortalError(404, 'آزمون در دسترس نیست.');
+    return { ok: true };
+  }
+  if (manager && (action === 'quiz:delete-draft' || action === 'quiz:delete')) {
     const removed = await write<{ id: string }[]>('portal_quizzes', 'DELETE', undefined, {
-      id: 'eq.' + id, published: 'eq.false', select: 'id',
+      id: 'eq.' + id, ...(action === 'quiz:delete-draft' ? { published: 'eq.false' } : {}), select: 'id',
     });
     if (!removed.length) throw new PortalError(409, 'این آزمون دیگر پیش‌نویس نیست.');
     return { ok: true };
@@ -254,7 +278,9 @@ export async function quizAction(action: string, body: Record<string, unknown>, 
       throw new PortalError(422, 'برای همهٔ مرحله‌ها گزینه انتخاب کنید.');
     }
     const score = quiz.content.reduce((total, question, index) => total + Number(question.correct === answers[index]), 0);
-    const saved = await rpc<number | null>('portal_submit_quiz', { p_quiz: id, p_student: profile.id, p_answers: answers, p_score: score });
+    const saved = await rpc<number | null>('portal_submit_quiz_checked', {
+      p_quiz: id, p_student: profile.id, p_answers: answers, p_score: score, p_version: quiz.quiz_version,
+    });
     if (saved === null) throw new PortalError(409, 'آزمون شروع نشده یا مهلت پاسخ‌گویی تمام شده است.');
     return { score: saved };
   }

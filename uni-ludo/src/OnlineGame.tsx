@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {TEAMS, type TeamId} from '../../portal/uniludo/constants';
 import {getActivePlayer, getGraduatedCount, getLegalMoves, getStandings, type MatchState} from '../../portal/uniludo/rules';
-import {pawnStepMs, type OnlineRoom, type RoomSummary} from '../../portal/uniludo/service';
+import {pawnStepMs, placementPoints, type OnlineRoom, type RoomSummary} from '../../portal/uniludo/service';
 import {GameError, gameRequest, type GameSession} from './api';
 import {GameArena} from './components/GameArena';
 import {GameBrand} from './components/GameBrand';
@@ -126,7 +126,13 @@ export function OnlineGame({id, session, onBack, onDenied}: {
 
   const accept = useCallback(({room:received,serverNow,dice}: RoomResponse, action?: string) => {
     const previous = newest.current;
-    if (previous && received.revision <= previous.revision) return;
+    if (previous && received.revision < previous.revision) return;
+    if (previous && received.revision === previous.revision) {
+      if ((received.clockMs ?? 0) < (previous.clockMs ?? 0)) return;
+      newest.current = received;
+      setRoom(received);
+      return;
+    }
     if (action !== 'reset') playBoardSounds(previous?.state,received.state,action === 'roll');
     const move = received.state?.onlineMove;
     if (previous && move && move.revision > previous.revision) {
@@ -148,27 +154,21 @@ export function OnlineGame({id, session, onBack, onDenied}: {
   useEffect(() => { gameAudio.setMuted(muted); }, [muted]);
   useEffect(() => () => window.clearTimeout(flightTimer.current),[]);
   useEffect(() => {
-    const leaveWaitingRoom = () => {
-      if (newest.current?.status === 'waiting' && newest.current.joined) {
-        void gameRequest('room-leave', {roomId:id}, token, true).catch(() => {});
-      }
-    };
-    window.addEventListener('pagehide', leaveWaitingRoom);
-    return () => window.removeEventListener('pagehide', leaveWaitingRoom);
-  }, [id, token]);
-  useEffect(() => {
     let active = true;
     let timer: number;
     let pending = false;
+    let lastFullSync = 0;
     async function refresh() {
       if (pending || !active) return;
       pending = true;
       let retryDelay = 0;
       try {
         if (!lock.current && !document.hidden) {
-          const result = await gameRequest<RoomResponse | {unchanged:true}>('room-sync', {roomId:id,revision:newest.current?.revision}, token);
+          const full = Date.now() >= lastFullSync + 5000;
+          const result = await gameRequest<RoomResponse | {unchanged:true}>('room-sync',
+            {roomId:id,revision:full ? undefined : newest.current?.revision}, token);
           if (active && !lock.current) {
-            if ('room' in result) accept(result);
+            if ('room' in result) { accept(result); if (full) lastFullSync = Date.now(); }
             setConnectionError('');
           }
         }
@@ -176,7 +176,7 @@ export function OnlineGame({id, session, onBack, onDenied}: {
         if (active) {
           if (failure instanceof GameError && failure.status === 401) { onDenied(failure.message); return; }
           setConnectionError(message(failure));
-          if (failure instanceof GameError && failure.status === 409) { setStopped(true); return; }
+          if (failure instanceof GameError && failure.closed) { setStopped(true); return; }
           retryDelay = 2200;
         }
       } finally {
@@ -214,7 +214,7 @@ export function OnlineGame({id, session, onBack, onDenied}: {
       else setError(message(failure));
     } finally {
       lock.current = false; setBusy(false); setRolling(false);
-      if (!exit && (action === 'roll' || action === 'move')) wakeSync.current?.();
+      if (!exit) wakeSync.current?.();
     }
   }
 
@@ -242,6 +242,8 @@ export function OnlineGame({id, session, onBack, onDenied}: {
     setMuted(!muted);
   };
   const members = Object.fromEntries(room?.members.map(({team, name}) => [team,name]) ?? []);
+  const presence = Object.fromEntries(room?.members.map(({team, present}) => [team,present]) ?? []);
+  const eliminated = state?.players.filter(player => player.eliminated) ?? [];
   const renameRoom = room?.owner && room.status !== 'finished' ? <form className="room-heading" onSubmit={event => {
     event.preventDefault();
     void command('rename', {title:new FormData(event.currentTarget).get('title')});
@@ -272,7 +274,8 @@ export function OnlineGame({id, session, onBack, onDenied}: {
         <TeamPicker selected={room.team} names={members} disabled={busy || (!room.joined && room.count >= room.capacity)}
           onSelect={(team: TeamId) => {gameAudio.playClick(); void command('join', {team});}} />
         {room.members.length > 0 && <ul className="room-members">
-          {room.members.map(({team,name}) => <li key={team}>{name}؛ مسئول {TEAMS[team].shortName}</li>)}
+          {room.members.map(({team,name,present}) => <li key={team}>{name}؛ مسئول {TEAMS[team].shortName}
+            {present !== undefined && <> · {present ? 'حاضر' : 'قطع اتصال'}</>}</li>)}
         </ul>}
         {room.count === room.capacity ? room.owner ? <>
           <p role="status">بازی آماده‌ست.</p>
@@ -284,19 +287,24 @@ export function OnlineGame({id, session, onBack, onDenied}: {
     </section>
     {room && state && !stopped && <GameArena match={state} dice={state.diceValue ?? state.onlineRoll?.value ?? dice ?? 6} rolling={rolling}
       canRoll={myTurn && state.phase === 'awaiting_roll' && !busy && !flight} legalMoves={moves} interactive={myTurn && !busy && !flight}
-      deadline={room.status === 'playing' ? deadline : undefined} pawnFlight={flight}
+      deadline={room.status === 'playing' ? deadline : undefined} pawnFlight={flight} presence={presence}
       prompt={myTurn ? (moves.length ? 'یکی از مهره‌های روشن را انتخاب کن.' : 'نوبت شماست.') : room.status === 'finished' ? 'پایان بازی' : 'منتظر نوبت بازیکن…'}
       onRoll={() => {gameAudio.playDiceRattle(); setRolling(true); void command('roll',{revision:room.revision});}}
       onMove={move => void command('move',{revision:room.revision,pawnId:move.pawnId})} />}
     <section className="game-panel room-actions">
       {room && !stopped && <>
         {state && renameRoom}
+        {eliminated.length > 0 && <ul aria-live="polite">
+          {eliminated.map(player => <li key={player.id}>{player.name} پس از پنج نوبت تاس‌نینداختن از بازی حذف شد.</li>)}
+        </ul>}
         {state?.lastEvent && <p>{state.lastEvent.event.title} · {state.lastEvent.event.description}</p>}
         {state && room.status === 'finished' && <>
           <h2>نتیجهٔ بازی</h2>
           <ol>{getStandings(state).sort((a,b) => a.player.finishRank! - b.player.finishRank!).map(({player}) =>
             <li key={player.id}>{digits(player.finishRank!)}. {player.name}
-              {room.mode === 'ranked' && ' · ' + digits([15,10,5,0][player.finishRank! - 1]) + ' ژتون'}</li>)}</ol>
+              {room.mode === 'ranked' && ' · ' + digits(state.pointsByCapacity
+                ? placementPoints(room.capacity, player.finishRank!, player.eliminated)
+                : placementPoints(4, player.finishRank!)) + ' ژتون'}</li>)}</ol>
         </>}
         {room.owner && room.status === 'waiting' && <>
           <div className="room-invite">

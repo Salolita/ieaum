@@ -2,6 +2,7 @@ import { availableRoom } from './erae-owner.js';
 import { currentProfile, limit, PortalError, query, reply, uuidPattern, write } from './portal-store.js';
 import { ownerAccount, ownerTelegram, presenceDay, presenceSettings } from './presence.js';
 import { telegram, TelegramDeliveryError } from './telegram-delivery.js';
+import { quizManager } from './portal-quizzes.js';
 
 export const presenceMenuLabel = 'اعلان خروج از جلسه';
 
@@ -37,7 +38,7 @@ export async function manageSite(request: Request, body?: Record<string, unknown
   const profile = await currentProfile(request);
   const manager = ownerAccount(profile);
   const params = new URL(request.url).searchParams;
-  if (!body && params.get('scope') === 'access') return reply({ canManage: manager });
+  if (!body && params.get('scope') === 'access') return reply({ canManage: manager, canManageQuizzes: quizManager(profile) });
   if (!profile || !manager) throw new PortalError(403, 'دسترسی مدیر IEAUM لازم است.');
   if (body) {
     const id = typeof body.id === 'string' ? body.id : '';

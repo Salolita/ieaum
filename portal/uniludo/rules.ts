@@ -45,12 +45,15 @@ export interface PlayerState {
   captures: number;
   eventsTriggered: number;
   finishRank: number | null; // 1 = winner
+  missedRolls?: number;
+  eliminated?: boolean;
 }
 
 export interface MatchState {
   config: GameConfig;
   playForPlaces?: boolean;
   opening?: boolean;
+  pointsByCapacity?: boolean;
   deadlineAt?: number;
   onlineRoll?: { revision: number; value: number };
   onlineMove?: { revision: number; pawnId: string; path: GridCoord[] };
@@ -207,9 +210,32 @@ export function getActivePlayer(state: MatchState): PlayerState {
 function nextUnfinished(players: PlayerState[], active: number) {
   for (let step = 1; step <= players.length; step++) {
     const index = (active + step) % players.length;
-    if (!players[index].finishRank) return index;
+    if (!players[index].finishRank && !players[index].eliminated) return index;
   }
   return active;
+}
+
+export function timeoutRoll(state: MatchState): MatchState {
+  const active = getActivePlayer(state);
+  const missedRolls = (active.missedRolls ?? 0) + 1;
+  const players = state.players.map(player => player.id === active.id
+    ? { ...player, missedRolls, eliminated: missedRolls >= 5 } : player);
+  if (missedRolls < 5) return { ...state, players };
+
+  const pawns = state.pawns.map(pawn => pawn.playerId === active.id ? { ...pawn, progress: -1 } : pawn);
+  const remaining = players.filter(player => !player.finishRank && !player.eliminated);
+  const nextPlace = players.filter(player => player.finishRank && !player.eliminated).length + 1;
+  const finished = remaining.length <= 1;
+  const ranked = players.map(player => player.id === active.id
+    ? { ...player, finishRank: players.length - players.filter(other => other.eliminated).length + 1 }
+    : finished && player.id === remaining[0]?.id ? { ...player, finishRank: nextPlace } : player);
+  return {
+    ...state, players: ranked, pawns, diceValue: null, onlineMove: undefined, onlineRoll: undefined,
+    consecutiveSixes: 0, dormRollAttempts: 0, turnCount: state.turnCount + 1,
+    phase: finished ? 'finished' : 'awaiting_roll',
+    activePlayerIndex: finished ? state.activePlayerIndex : nextUnfinished(ranked, state.activePlayerIndex),
+    winnerId: finished ? ranked.find(player => player.finishRank === 1 && !player.eliminated)?.id ?? null : null,
+  };
 }
 
 export function getGraduatedCount(pawns: PawnState[], playerId: number): number {
@@ -230,7 +256,7 @@ export function getLegalMoves(
   playerId: number,
   diceValue: number
 ): LegalMove[] {
-  if (!Number.isInteger(diceValue) || diceValue < 1 || diceValue > 6) return [];
+  if (!Number.isInteger(diceValue) || diceValue < 1 || diceValue > 6 || state.players.find(player => player.id === playerId)?.eliminated) return [];
   const playerPawns = state.pawns.filter((p) => p.playerId === playerId);
   const moves: LegalMove[] = [];
 
@@ -479,9 +505,9 @@ export function applyMove(
   // Check if active player graduated all 4 pawns
   const graduatedCount = getGraduatedCount(updatedPawns, move.playerId);
   if (graduatedCount === PAWNS_PER_PLAYER) {
-    const place = updatedPlayers.filter(player => player.finishRank).length + 1;
+    const place = updatedPlayers.filter(player => player.finishRank && !player.eliminated).length + 1;
     let rankedPlayers = updatedPlayers.map(player => player.id === move.playerId ? {...player, finishRank: place} : player);
-    const done = !state.playForPlaces || place >= rankedPlayers.length - 1;
+    const done = !state.playForPlaces || rankedPlayers.filter(player => !player.finishRank).length <= 1;
     if (done && state.playForPlaces) {
       rankedPlayers = rankedPlayers.map(player => player.finishRank ? player : {...player, finishRank: place + 1});
     }

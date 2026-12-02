@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, getPawnCoords, rollDice } from "../uniludo/rules.js";
+import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, getPawnCoords, rollDice, timeoutRoll } from "../uniludo/rules.js";
 import { TEAM_ORDER } from "../uniludo/constants.js";
 import { roomIdPattern, turnTimeoutMs, pawnStepMs } from "../uniludo/service.js";
 import { limit, PortalError, reply, rpc } from "./portal-store.js";
@@ -13,7 +13,7 @@ function display(result) {
   if ("error" in result) return reply(result, 409);
   if ("denied" in result) return reply({ error: "\u0628\u0631\u0627\u06CC \u0628\u0627\u0632\u06CC\u060C \u062D\u0633\u0627\u0628 \u0641\u0639\u0627\u0644 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC IEAUM \u0631\u0627 \u0628\u0647 \u0647\u0645\u06CC\u0646 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u062A\u0635\u0644 \u06A9\u0646\u06CC\u062F." }, 403);
   if ("stale" in result) return reply({ error: "\u0646\u0648\u0628\u062A \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u0648\u0636\u0639\u06CC\u062A \u062A\u0627\u0632\u0647\u0654 \u0628\u0627\u0632\u06CC \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F." }, 409);
-  return reply("state" in result ? { room: result, serverNow: Date.now() } : result);
+  return reply("state" in result ? { room: result, serverNow: result.clockMs ?? Date.now() } : result);
 }
 function title(value) {
   if (typeof value !== "string" || /[\u0000-\u001f\u007f]/.test(value) || !value.trim() || [...value.trim()].length > 60) {
@@ -22,7 +22,15 @@ function title(value) {
   return value.trim();
 }
 function transition(state, revision, pawnId, automatic = false) {
+  state = { ...state, pointsByCapacity: true };
   if (state.phase === "awaiting_roll") {
+    if (automatic) {
+      const activeId = getActivePlayer(state).id;
+      state = timeoutRoll(state);
+      if (state.players.some((player) => player.id === activeId && player.eliminated)) {
+        return { state, animationMs: 0 };
+      }
+    }
     const roll = rollDice(state, randomInt(1, 7));
     roll.nextState.onlineRoll = { revision: revision + 1, value: roll.diceValue };
     return { state: roll.nextState, dice: roll.diceValue, animationMs: 0 };
@@ -47,7 +55,7 @@ async function liveRoom(profile, chat, id, command, input) {
   const snapshot = await rpc("portal_uniludo_sync", { p_profile: profile, p_chat: chat, p_room: id, p_known: known });
   if (!("state" in snapshot) || isRead && (snapshot.status !== "playing" || !snapshot.state || !snapshot.team && !snapshot.owner)) return display(snapshot);
   const { state, revision, team } = snapshot;
-  const automatic = snapshot.status === "playing" && state?.deadlineAt !== void 0 && state.deadlineAt <= Date.now();
+  const automatic = snapshot.status === "playing" && state?.deadlineAt !== void 0 && state.deadlineAt <= (snapshot.clockMs ?? Date.now());
   if (isRead && !automatic) return display(snapshot);
   if (!isRead && (snapshot.status !== "playing" || !state || !team || getActivePlayer(state).teamId !== team)) {
     throw new PortalError(403, "\u0646\u0648\u0628\u062A \u0634\u0645\u0627 \u0646\u06CC\u0633\u062A.");
@@ -67,7 +75,7 @@ async function liveRoom(profile, chat, id, command, input) {
     p_animation_ms: next.animationMs
   });
   if (isRead && "stale" in saved) return reply({ unchanged: true });
-  return "state" in saved ? reply({ room: saved, dice: next.dice, serverNow: Date.now() }) : display(saved);
+  return "state" in saved ? reply({ room: saved, dice: next.dice, serverNow: saved.clockMs ?? Date.now() }) : display(saved);
 }
 async function onlineGame(profile, action, input, chat) {
   if (action === "room-list") return reply({ rooms: await rpc("portal_uniludo_lobbies", { p_profile: profile }) });

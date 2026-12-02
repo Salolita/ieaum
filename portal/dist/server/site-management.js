@@ -2,6 +2,7 @@ import { availableRoom } from "./erae-owner.js";
 import { currentProfile, limit, PortalError, query, reply, uuidPattern, write } from "./portal-store.js";
 import { ownerAccount, ownerTelegram, presenceDay, presenceSettings } from "./presence.js";
 import { telegram, TelegramDeliveryError } from "./telegram-delivery.js";
+import { quizManager } from "./portal-quizzes.js";
 const presenceMenuLabel = "\u0627\u0639\u0644\u0627\u0646 \u062E\u0631\u0648\u062C \u0627\u0632 \u062C\u0644\u0633\u0647";
 async function presenceMenu(chat, messageId) {
   if (chat !== ownerTelegram) return;
@@ -35,7 +36,7 @@ async function manageSite(request, body) {
   const profile = await currentProfile(request);
   const manager = ownerAccount(profile);
   const params = new URL(request.url).searchParams;
-  if (!body && params.get("scope") === "access") return reply({ canManage: manager });
+  if (!body && params.get("scope") === "access") return reply({ canManage: manager, canManageQuizzes: quizManager(profile) });
   if (!profile || !manager) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
   if (body) {
     const id = typeof body.id === "string" ? body.id : "";

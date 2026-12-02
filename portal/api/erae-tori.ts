@@ -4,6 +4,8 @@ import { maxImageBytes, maxPages, ranking, readQuestions, timeline, visibleStep,
 import { availableRoom, deletePresentation, editPresentation, expiration, ownedPresentations, retention } from '../server/erae-owner.js';
 import { ownerAccount, recordDeparture } from '../server/presence.js';
 import { automationReady } from '../server/weekly-worker.js';
+import { deliverPresentationExpiry } from '../server/erae-expiry.js';
+import type { Attendee } from '../client/utils/erae-attendance.js';
 
 interface Room {
   id: string; owner_id: string; join_code: string; admin_digest: string; title: string; caption: string;
@@ -21,6 +23,52 @@ function assertRun(current: Room, loaded: Room, requested?: unknown) {
   }
 }
 const playerFor = (room: Room, key: string): Player | undefined => Object.hasOwn(room.body.players, key) ? room.body.players[key] : undefined;
+const inProgress = (room: Room) => room.body.position >= 0
+  && room.body.position < timeline(room.page_count, room.body.questions).length - 1;
+
+async function attendancePulse(room: Room, playerKey: string, number: string | null = null) {
+  await rpc('erae_attendance_pulse', {
+    p_room: room.id, p_run: runId(room), p_run_key: room.body.runKey ?? null, p_player: playerKey, p_number: number,
+  }).catch(() => undefined);
+}
+
+async function roster(room: Room) {
+  const run = runId(room);
+  const players = new Map(Object.entries(room.body.players).map(([key, player]) => [player.studentKey ?? key, {
+    id: digest(key), name: player.name, answered: Object.keys(player.answers).length,
+  }]));
+  const people = new Map<string, Attendee>();
+  const cutoff = Date.now() - 20_000;
+  const activeRun = inProgress(room) && !room.moderation_disabled;
+  for (let offset = 0; ; offset += 500) {
+    const observed = await query<{ run_id: string; student_key: string; student_number: string | null; name: string;
+      active_since: string | null; seconds: number }[]>('erae_attendance', {
+      room_id: 'eq.' + room.id, select: 'run_id,student_key,student_number,name,active_since,seconds',
+      order: 'run_id.asc,student_key.asc', limit: '500', offset: String(offset),
+    });
+    for (const row of observed) {
+      const currentPlayer = players.get(row.student_key);
+      const prior = people.get(row.student_key);
+      const active = row.run_id === run && Boolean(currentPlayer) && activeRun &&
+        row.active_since !== null && Date.parse(row.active_since) > cutoff;
+      people.set(row.student_key, {
+        id: currentPlayer?.id ?? null,
+        name: currentPlayer?.name ?? row.name,
+        studentNumber: prior?.studentNumber ?? row.student_number,
+        seconds: (prior?.seconds ?? 0) + row.seconds,
+        active: prior?.active || active,
+        answered: currentPlayer?.answered ?? null,
+      });
+    }
+    if (observed.length < 500) break;
+  }
+  for (const [key, player] of players) {
+    if (!people.has(key)) people.set(key, { ...player, studentNumber: null, seconds: null, active: null });
+  }
+  return { runId: run, participants: [...people.values()].sort((a,b) => a.studentNumber && b.studentNumber
+    ? a.studentNumber.length - b.studentNumber.length || a.studentNumber.localeCompare(b.studentNumber)
+    : a.studentNumber ? -1 : b.studentNumber ? 1 : a.name.localeCompare(b.name, 'fa')) };
+}
 
 function view(room: Room, player?: Player, admin = false) {
   const steps = timeline(room.page_count, room.body.questions);
@@ -83,6 +131,7 @@ export default {
     try {
       const params = new URL(request.url).searchParams;
       const action = params.get('action');
+      if (action === 'expiry-worker') return await deliverPresentationExpiry(request);
       const get = request.method === 'GET';
       if (!get && request.method !== 'POST') return fail(405, 'درخواست معتبر نیست.');
       const origin = request.headers.get('origin');
@@ -144,6 +193,7 @@ export default {
             }
             return { body: next.body };
           });
+          await attendancePulse(saved, playerKey, number);
           return reply({ access, ...(newPlayer ? { recovery } : {}), view: view(saved, playerFor(saved, playerKey)) });
         }
         const playerKey = digest(key);
@@ -155,7 +205,10 @@ export default {
           }
           return reply({ ok: true });
         }
-        if (get && action === 'state') return reply(view(room, player));
+        if (get && action === 'state') {
+          if (params.get('pulse') === '1') await attendancePulse(room, playerKey);
+          return reply(view(room, player));
+        }
         if (get && action === 'image') {
           const step = visibleStep(room.body, timeline(room.page_count, room.body.questions), player);
           if (step.type === 'slide' && String(step.page) === params.get('page')) return image(room.id, step.page);
@@ -231,17 +284,11 @@ export default {
       }
       if (!uuidPattern.test(roomId)) return fail(404, 'ارائه پیدا نشد.');
       if (action === 'participants' || action === 'remove-participant') {
-        if (!ownerAccount(profile)) return fail(403, 'دسترسی مدیر IEAUM لازم است.');
         if (get !== (action === 'participants')) return fail(405, 'درخواست معتبر نیست.');
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room = await load({ id: `eq.${roomId}` });
-        const roster = (current: Room) => ({
-          runId: runId(current),
-          participants: Object.entries(current.body.players).map(([key, participant]) => ({
-            id: digest(key), name: participant.name, answered: Object.keys(participant.answers).length,
-          })),
-        });
-        if (get) return reply(roster(room));
+        if (!ownerAccount(profile) && (!get || room.owner_id !== profile.id)) return fail(403, 'دسترسی به فهرست شرکت‌کنندگان مجاز نیست.');
+        if (get) return reply(await roster(room));
         const data = await readBody(request, 2000);
         const participantId = field(data, 'participantId');
         if (!/^[a-f0-9]{64}$/.test(participantId) || typeof data.runId !== 'string') return fail(422, 'شرکت‌کننده معتبر نیست.');
@@ -256,11 +303,19 @@ export default {
           delete next.body.players[key];
           return { body: next.body };
         });
-        return reply(roster(saved));
+        return reply(await roster(saved));
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });
       if (!get && action === 'delete') return reply({ ok: Boolean((await deletePresentation(profile.id, roomId)).length) });
       if (room.moderation_disabled) return fail(403, 'این ارائه توسط مدیر غیرفعال شده است.');
+      if (!get && action === 'extend') {
+        await limit(`erae-extend:${profile.id}`, 30);
+        const expected = field(await readBody(request, 1000), 'expiresAt');
+        if (!expected || !Number.isFinite(Date.parse(expected))) return fail(422, 'زمان حذف معتبر نیست.');
+        const expiresAt = await rpc<string | null>('erae_extend_retention', { p_room: room.id, p_owner: profile.id, p_expected: expected });
+        if (!expiresAt) return fail(409, 'زمان حذف تغییر کرده است. صفحه را تازه‌سازی کنید.');
+        return reply({ expiresAt });
+      }
       if (!get && action === 'metadata') {
         const data = await readBody(request, 4000);
         const title = field(data, 'title').trim();

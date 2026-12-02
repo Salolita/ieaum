@@ -20,7 +20,12 @@ export function Ranking({token, onClose, onError}: {token: string; onClose: () =
     <section className="game-panel" aria-labelledby="ranking-title">
       <GameBrand />
       <h1 id="ranking-title">رنکینگ {uniLudoLabel}</h1>
-      <p>نفر اول ۱۵، نفر دوم ۱۰ و نفر سوم ۵ ژتون می‌گیرند.</p>
+      <p>ژتون‌های بازی امتیازی به‌ترتیب رتبه</p>
+      <ul>
+        <li>دو نفره، ۵ و ۰</li>
+        <li>سه نفره، ۱۰، ۵ و ۰</li>
+        <li>چهار نفره، ۱۵، ۱۰، ۵ و ۰</li>
+      </ul>
       {error ? <p role="alert" className="game-error">{error}</p> : !rows ? <p role="status">در حال دریافت رنکینگ…</p> : <>
         {own && <p>رتبهٔ شما <strong>{digits(own.rank)}</strong> · <strong>{digits(own.points)}</strong> ژتون</p>}
         <div className="game-ranking-scroll" role="region" aria-label="جدول رنکینگ" tabIndex={0}>

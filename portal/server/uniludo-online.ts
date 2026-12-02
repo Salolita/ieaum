@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, getPawnCoords, rollDice, type MatchState } from '../uniludo/rules.js';
+import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, getPawnCoords, rollDice, timeoutRoll, type MatchState } from '../uniludo/rules.js';
 import { TEAM_ORDER, type TeamId } from '../uniludo/constants.js';
 import { roomIdPattern, turnTimeoutMs, pawnStepMs, type OnlineRoom, type RoomSummary } from '../uniludo/service.js';
 import { limit, PortalError, reply, rpc } from './portal-store.js';
@@ -7,7 +7,7 @@ import { limit, PortalError, reply, rpc } from './portal-store.js';
 export const synchronizedRoomActions = ['room-view','room-sync','room-roll','room-move'];
 const roomActions = ['view','sync','join','leave','rename','delete','start','reset','roll','move'];
 const random = () => randomInt(0, 1_000_000) / 1_000_000;
-type RoomResult = OnlineRoom | {ok: true} | {error: string; id?: string} | {unchanged: true} | {stale: true} | {denied: true};
+type RoomResult = OnlineRoom | {ok: true} | {error: string; id?: string; closed?: boolean} | {unchanged: true} | {stale: true} | {denied: true};
 
 function roomCommand(profile: string, id: string | null, action: string, data: object = {}) {
   return rpc<RoomResult>('portal_uniludo_room', {p_profile: profile, p_room: id, p_action: action, p_data: data});
@@ -17,7 +17,7 @@ function display(result: RoomResult) {
   if ('error' in result) return reply(result, 409);
   if ('denied' in result) return reply({error:'برای بازی، حساب فعال دانشجویی IEAUM را به همین تلگرام متصل کنید.'},403);
   if ('stale' in result) return reply({error:'نوبت تغییر کرده است. وضعیت تازهٔ بازی را بررسی کنید.'},409);
-  return reply('state' in result ? {room:result,serverNow:Date.now()} : result);
+  return reply('state' in result ? {room:result,serverNow:result.clockMs ?? Date.now()} : result);
 }
 
 function title(value: unknown) {
@@ -28,7 +28,15 @@ function title(value: unknown) {
 }
 
 function transition(state: MatchState, revision: number, pawnId?: unknown, automatic = false) {
+  state = { ...state, pointsByCapacity: true };
   if (state.phase === 'awaiting_roll') {
+    if (automatic) {
+      const activeId = getActivePlayer(state).id;
+      state = timeoutRoll(state);
+      if (state.players.some(player => player.id === activeId && player.eliminated)) {
+        return {state,animationMs:0};
+      }
+    }
     const roll = rollDice(state,randomInt(1,7));
     roll.nextState.onlineRoll = {revision:revision + 1,value:roll.diceValue};
     return {state:roll.nextState,dice:roll.diceValue,animationMs:0};
@@ -57,7 +65,8 @@ async function liveRoom(profile: string, chat: string, id: string, command: stri
   const snapshot = await rpc<RoomResult>('portal_uniludo_sync',{p_profile:profile,p_chat:chat,p_room:id,p_known:known});
   if (!('state' in snapshot) || (isRead && (snapshot.status !== 'playing' || !snapshot.state || (!snapshot.team && !snapshot.owner)))) return display(snapshot);
   const {state, revision, team} = snapshot;
-  const automatic = snapshot.status === 'playing' && state?.deadlineAt !== undefined && state.deadlineAt <= Date.now();
+  const automatic = snapshot.status === 'playing' && state?.deadlineAt !== undefined
+    && state.deadlineAt <= (snapshot.clockMs ?? Date.now());
   if (isRead && !automatic) return display(snapshot);
   if (!isRead && (snapshot.status !== 'playing' || !state || !team || getActivePlayer(state).teamId !== team)) {
     throw new PortalError(403, 'نوبت شما نیست.');
@@ -72,7 +81,7 @@ async function liveRoom(profile: string, chat: string, id: string, command: stri
     p_profile:profile,p_room:id,p_revision:revision,p_state:next.state,p_automatic:automatic,p_animation_ms:next.animationMs,
   });
   if (isRead && 'stale' in saved) return reply({unchanged:true});
-  return 'state' in saved ? reply({room:saved,dice:next.dice,serverNow:Date.now()}) : display(saved);
+  return 'state' in saved ? reply({room:saved,dice:next.dice,serverNow:saved.clockMs ?? Date.now()}) : display(saved);
 }
 
 export async function onlineGame(profile: string, action: string, input: Record<string, unknown>, chat?: string) {

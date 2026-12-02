@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { prepareCover, prepareSlides } from './documents';
 import { onPageHidden } from '../portal/client/utils/page-presence';
 import { csvText } from '../portal/client/utils/csv';
+import { attendanceDuration, attendanceStatus, downloadAttendance, type Attendee } from '../portal/client/utils/erae-attendance';
 import { readQuestions, type Question, type Step } from '../portal/client/utils/erae-model';
 import './presentation.css';
 import './style.css';
@@ -18,18 +19,19 @@ type RoomView = RoomInfo & { revision?: number; step: Step; stepPosition?: numbe
   position?: number; total?: number; participants?: number; answered?: number | null; joinCode?: string; published?: boolean;
   questions?: Question[]; lastShownPage?: number };
 type OwnedRoom = { id: string; title: string; caption: string; published: boolean; moderation_disabled?: boolean; expires_at: string | null; page_count: number; furthest: number };
-type Access = { id?: string; s?: string; key?: string; batch?: string };
+type Access = { id?: string; s?: string; key?: string; batch?: string; pulse?: boolean };
 
 class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-function endpoint(action: string, { id, s, batch }: Access, page?: number) {
+function endpoint(action: string, { id, s, batch, pulse }: Access, page?: number) {
   const url = new URL('/erae-tori/api', location.origin);
   url.searchParams.set('action', action);
   if (id) url.searchParams.set('id', id);
   if (s) url.searchParams.set('s', s);
   if (batch) url.searchParams.set('batch', batch);
+  if (pulse) url.searchParams.set('pulse', '1');
   if (page !== undefined) url.searchParams.set('page', String(page));
   return url;
 }
@@ -183,6 +185,17 @@ function ManageRoom({ room, autoDelete, onSaved, onDeleted }: { room: OwnedRoom;
   return <section className="narrow"><h1 className="service-page-title">مدیریت ارائه</h1>
     {room.moderation_disabled && <p role="status">این ارائه توسط مدیر IEAUM غیرفعال شده است.</p>}
     <p>{room.expires_at ? `زمان حذف خودکار: ${expiryDate(room.expires_at)}` : 'حذف خودکار خاموش است.'}</p>
+    {room.expires_at && !room.moderation_disabled && <button type="button" className="secondary" disabled={busy} onClick={async () => {
+      if (!window.confirm('زمان حذف ارائه دقیقاً ۳ روز تمدید شود؟')) return;
+      setBusy(true); setError(''); setStatus('');
+      try {
+        const { expiresAt } = await api<{ expiresAt: string }>('extend', { id: room.id }, { expiresAt: room.expires_at });
+        await onSaved();
+        setStatus('زمان حذف به ' + expiryDate(expiresAt) + ' تغییر کرد.');
+      } catch (failure) { setError(message(failure)); }
+      finally { setBusy(false); }
+    }}>تمدید زمان نگهداری برای ۳ روز</button>}
+    {room.published && <Attendance roomId={room.id} />}
     {error && <p role="alert" className="field-error">{error}</p>}
     {status && <p role="status">{status}</p>}
     <form onSubmit={save}><fieldset disabled={busy}>
@@ -294,6 +307,7 @@ function Builder() {
         <label>عنوان<input name="title" maxLength={120} required readOnly={Boolean(draft)} /></label>
         <label>کپشن<textarea name="caption" maxLength={800} rows={3} readOnly={Boolean(draft)} /></label>
         {!draft && autoDelete && <Retention />}
+        {autoDelete && <p className="hint">اگر حذف خودکار را انتخاب کنید، حدود سه ساعت پیش از حذف به تلگرام متصل به حساب شما پیام می‌فرستیم. می‌توانید از مدیریت ارائه، زمان حذف را سه روز تمدید کنید.</p>}
         <label>تصویر ابتدایی<input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(draft)} onChange={async (event) => {
           const file = event.target.files?.[0];
           setCover(undefined); setError('');
@@ -413,6 +427,41 @@ function storeRecovery(key: string, saved: Recovery) {
   try { localStorage.setItem(key, JSON.stringify(saved)); } catch { /* The code remains visible for copying. */ }
 }
 
+function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }) {
+  const [rows, setRows] = useState<Attendee[]>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function load(signal?: AbortSignal) {
+    setBusy(true); setError('');
+    try {
+      const { participants } = await api<{ participants: Attendee[] }>('participants', { id: roomId }, undefined, undefined, signal);
+      if (!signal?.aborted) setRows(participants);
+    } catch (failure) { if (!signal?.aborted) setError(message(failure)); }
+    finally { if (!signal?.aborted) setBusy(false); }
+  }
+  useEffect(() => {
+    if (!auto) return;
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [auto, roomId]);
+  return <section aria-label="حضور شرکت‌کنندگان">
+    <h2>حضور شرکت‌کنندگان</h2>
+    <div className="bar">
+      <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>{rows ? 'تازه‌سازی فهرست' : 'نمایش فهرست'}</button>
+      {rows?.length ? <button type="button" className="secondary" onClick={() => downloadAttendance(rows)}>دانلود CSV حضور</button> : null}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {rows?.length ? <div style={{ overflowX: 'auto' }}><table>
+      <thead><tr><th>شمارهٔ دانشجویی</th><th>نام</th><th>مدت حضور</th><th>وضعیت</th></tr></thead>
+      <tbody>{rows.map((row, index) => <tr key={row.studentNumber ?? row.id ?? index}>
+        <td><bdi>{row.studentNumber ?? 'ثبت نشده'}</bdi></td><td>{row.name}</td>
+        <td>{attendanceDuration(row.seconds)}</td><td>{attendanceStatus(row.active)}</td>
+      </tr>)}</tbody>
+    </table></div> : rows && <p>هنوز شرکت‌کننده‌ای ثبت نشده است.</p>}
+  </section>;
+}
+
 function Session() {
   const id = ownerId ?? undefined;
   const s = joinCode ?? undefined;
@@ -453,9 +502,12 @@ function Session() {
     if (admin ? !account : !key) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let lastPulse = 0;
     async function sync() {
       try {
-        const next = await api<RoomView>('state', { id, s, key }, undefined, undefined, controller.signal);
+        const pulse = !admin && !document.hidden && Date.now() >= lastPulse + 9_000;
+        const next = await api<RoomView>('state', { id, s, key, pulse }, undefined, undefined, controller.signal);
+        if (pulse) lastPulse = Date.now();
         if (!controller.signal.aborted) applyView(next);
       }
       catch (error) {
@@ -623,6 +675,7 @@ function Session() {
         <tbody>{view.ranking?.map((row, index) => <tr key={index}><td>{fa.format(index + 1)}</td><td>{row.name}</td><td>{fa.format(row.score)}</td></tr>)}</tbody>
       </table></section>}
       {stage?.type === 'end' && <p>ارائه به پایان رسید.</p>}
+      {id && (stage?.type === 'end' || stage?.type === 'ranking') && <Attendance key={view.runId} roomId={id} auto />}
     </>}
   </section>;
 }

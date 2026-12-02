@@ -28,6 +28,9 @@ let hasJoined = false;
 let tablesReady = true;
 const messages = [];
 let notesUrl = null;
+const attendance = new Map();
+const expiryNotices = [];
+const expiryKey = 'a'.repeat(72);
 const platformOwner = 1484056418;
 const copy = (body) => JSON.parse(JSON.stringify(body));
 globalThis.fetch = async (input, options = {}) => {
@@ -40,6 +43,21 @@ globalThis.fetch = async (input, options = {}) => {
     return Response.json({ ok: true });
   }
   if (action === 'portal_rate_limit') return Response.json(true);
+  if (action === 'portal_valid_week_worker') return Response.json(body.p_key === expiryKey);
+  if (action === 'erae_claim_expiry_notices') return Response.json(expiryNotices);
+  if (action === 'erae_expiry_notices') {
+    assert.equal(body.sent, true);
+    return Response.json([]);
+  }
+  if (action === 'erae_attendance_pulse') {
+    const player = room.body.players[body.p_player];
+    attendance.set(body.p_run + ':' + player.studentKey, {
+      run_id:body.p_run, student_key:player.studentKey, student_number:body.p_number, name:player.name,
+      seconds:12, active_since:new Date().toISOString(),
+    });
+    return Response.json(null);
+  }
+  if (action === 'erae_attendance') return Response.json([...attendance.values()]);
   if (action === 'erae_rooms') {
     if (url.searchParams.has('owner_id') && url.searchParams.get('owner_id') !== 'eq.' + room.owner_id) return Response.json([]);
     if (options.method === 'PATCH') {
@@ -156,17 +174,38 @@ assert.equal(Object.values(room.body.players)[0].entries, 1);
 assert.deepEqual(Object.values(room.body.players)[0].answers, {});
 assert.equal((await owner('move', { delta: 1, position: -1, runId: reset.runId }, ownerSession)).status, 200);
 
-assert.equal((await owner('participants', undefined, ownerSession)).status, 403);
+assert.equal((await owner('participants', undefined, 'U'.repeat(32))).status, 403);
+assert.equal((await owner('participants', undefined, ownerSession)).status, 200);
 const moderatorSession = 'L'.repeat(32);
 const roster = await (await owner('participants', undefined, moderatorSession)).json();
 assert.deepEqual(roster.participants.map(({ name }) => name), [applicant.name]);
+assert.equal(roster.participants[0].studentNumber, '404123456');
+assert.equal(roster.participants[0].active, true);
 assert.ok(!JSON.stringify(roster).includes(nextEntry.access));
 const removal = { participantId: roster.participants[0].id, runId: roster.runId };
 assert.equal((await owner('remove-participant', removal, ownerSession)).status, 403);
 assert.equal((await owner('remove-participant', { ...removal, runId:'initial' }, moderatorSession)).status, 409);
-assert.deepEqual((await (await owner('remove-participant', removal, moderatorSession)).json()).participants, []);
+const removed = (await (await owner('remove-participant', removal, moderatorSession)).json()).participants;
+assert.equal(removed.length, 1);
+assert.equal(removed[0].id, null);
+assert.equal(removed[0].active, false);
 assert.equal((await presentation('state', undefined, nextEntry.access)).status, 401);
 assert.equal((await presentation('join', again)).status, 403);
+
+expiryNotices.push(
+  {room_id:room.id, expires_at:room.expires_at, owner_id:'platform-owner', title:room.title, kind:'warning'},
+  {room_id:room.id, expires_at:room.expires_at, owner_id:'platform-owner', title:room.title, kind:'deleted'},
+);
+const work = (key?: string) => erae.fetch(new Request(solver + '/api/erae-tori?action=expiry-worker', {
+  method:'POST', headers:key ? { Authorization:'Bearer ' + key } : {},
+}));
+assert.equal((await work()).status, 401);
+assert.equal((await work('b'.repeat(72))).status, 401);
+assert.deepEqual(await (await work(expiryKey)).json(), {sent:2});
+const recentNotices = messages.slice(-2);
+assert.equal(recentNotices.find(item => item.reply_markup)?.reply_markup.inline_keyboard[0][0].url, site + '/erae-tori/?edit=' + room.id);
+assert.ok(recentNotices.some(item => item.text.includes('حذف شد')));
+messages.splice(-2);
 
 const content = (key, data, origin = site) => sessions.fetch(new Request(site + '/api/account?siteContent=1', {
   method: data ? 'POST' : 'GET',

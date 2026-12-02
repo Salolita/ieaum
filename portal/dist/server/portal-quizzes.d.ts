@@ -13,11 +13,17 @@ interface Quiz {
     course_name: string | null;
     deadline_at: string | null;
     duration_minutes: number | null;
+    portal_profiles?: {
+        first_name: string;
+        last_name: string;
+    };
+    quiz_version?: string;
 }
 interface Student {
     username: string;
     first_name: string;
     last_name: string;
+    student_number?: string | null;
     telegram_id?: string | null;
     id?: string;
 }
@@ -26,6 +32,7 @@ interface StudentGroup {
     name: string;
     student_ids: string[];
 }
+export declare const quizManager: (profile: Profile | null) => boolean;
 export declare function quizAction(action: string, body: Record<string, unknown>, profile: Profile): Promise<{
     groups: Pick<StudentGroup, "id" | "name">[];
     group?: undefined;
@@ -92,6 +99,11 @@ export declare function quizAction(action: string, body: Record<string, unknown>
         course_name: string | null;
         deadline_at: string | null;
         duration_minutes: number | null;
+        portal_profiles?: {
+            first_name: string;
+            last_name: string;
+        };
+        quiz_version?: string;
         expiresAt: string | null;
         questionCount: number;
         content: {

@@ -1,4 +1,5 @@
 import './style.css';
+import { attendanceDuration, attendanceStatus, downloadAttendance, type Attendee } from '../portal/client/utils/erae-attendance';
 
 type Room = { id: string; title: string; published: boolean; moderation_disabled: boolean; owner: { first_name: string; last_name: string } };
 type Event = { service: 'presentation' | 'quiz' | 'livecode'; session_title: string; attendee_name: string; created_at: string };
@@ -48,7 +49,7 @@ function roomCard(room: Room) {
     });
     actions.append(button);
   }
-  if (room.published && !room.moderation_disabled) {
+  if (room.published) {
     const roster = document.createElement('div');
     roster.hidden = true;
     roster.setAttribute('aria-live', 'polite');
@@ -65,13 +66,13 @@ function roomCard(room: Room) {
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
-        const result = data as { runId: string; participants: { id: string; name: string; answered: number }[] };
+        const result = data as { runId: string; participants: Attendee[] };
         const rows = document.createElement('ul');
         for (const item of result.participants) {
           const li = document.createElement('li');
           li.className = 'actions';
           const name = document.createElement('span');
-          name.textContent = item.name + ' · ' + item.answered.toLocaleString('fa-IR') + ' پاسخ';
+          name.textContent = [item.studentNumber, item.name, attendanceDuration(item.seconds), attendanceStatus(item.active)].filter(Boolean).join(' · ');
           const remove = document.createElement('button');
           remove.type = 'button'; remove.className = 'button secondary'; remove.textContent = 'حذف از این اجرا';
           remove.addEventListener('click', () => {
@@ -79,10 +80,15 @@ function roomCard(room: Room) {
               void loadParticipants('remove-participant', { runId: result.runId, participantId: item.id });
             }
           });
-          li.append(name, remove);
+          li.append(name);
+          if (item.id && !room.moderation_disabled) li.append(remove);
           rows.append(li);
         }
-        roster.replaceChildren(result.participants.length ? rows : line('هنوز شرکت‌کننده‌ای در این اجرا ثبت نشده است.'));
+        const csv = document.createElement('button');
+        csv.type = 'button'; csv.className = 'button secondary'; csv.textContent = 'دانلود CSV حضور';
+        csv.addEventListener('click', () => downloadAttendance(result.participants));
+        if (result.participants.length) roster.replaceChildren(rows, csv);
+        else roster.replaceChildren(line('هنوز شرکت‌کننده‌ای ثبت نشده است.'));
         status.textContent = '';
       } catch (failure) { error(failure); }
       finally { refresh.disabled = false; for (const control of roster.querySelectorAll('button')) control.disabled = false; }
@@ -128,8 +134,12 @@ buttons.forEach((button) => button.addEventListener('click', () => { view = butt
 day.addEventListener('change', () => { page = 1; void load(); });
 previous.addEventListener('click', () => { page--; void load(); });
 next.addEventListener('click', () => { page++; void load(); });
-void request<{ canManage: boolean }>('&scope=access').then((result) => {
+void request<{ canManage: boolean; canManageQuizzes: boolean }>('&scope=access').then((result) => {
   if (!result.canManage) {
+    if (result.canManageQuizzes) {
+      location.replace('/panel/?quizzes=manage');
+      return;
+    }
     status.textContent = 'این بخش مخصوص مدیر IEAUM است.';
     document.querySelector<HTMLElement>('#management-login')!.hidden = false;
     return;

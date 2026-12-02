@@ -5,7 +5,7 @@ export interface GameUpdate { match: RankedMatch; roll?: RankedRoll; move?: Rank
 export interface GameRanking { ranking: RankingRow[] }
 
 export class GameError extends Error {
-  constructor(message: string, readonly status: number, readonly match?: RankedMatch | null) { super(message); }
+  constructor(message: string, readonly status: number, readonly match?: RankedMatch | null, readonly closed = false) { super(message); }
 }
 
 export async function gameRequest<T>(action: string, input: Record<string, unknown> = {}, token?: string, keepalive = false): Promise<T> {
@@ -16,6 +16,6 @@ export async function gameRequest<T>(action: string, input: Record<string, unkno
     body: JSON.stringify({action, ...input}),
   }).catch(() => { throw new GameError('ارتباط با بازی برقرار نشد. دوباره تلاش کنید.', 503); });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new GameError(data?.error ?? 'بازی فعلاً در دسترس نیست.', response.status, data?.match);
+  if (!response.ok || !data) throw new GameError(data?.error ?? 'بازی فعلاً در دسترس نیست.', response.status, data?.match, data?.closed === true);
   return data as T;
 }

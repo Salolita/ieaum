@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {portal} from '../utils/portal';
 
-export interface QuizStudent { username: string; first_name: string; last_name: string }
+export interface QuizStudent { username: string; first_name: string; last_name: string; student_number?: string | null }
 export const quizInput = 'w-full rounded-lg border border-slate-300 px-3 py-2';
 export const quizButton = 'rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sky-950 disabled:opacity-50';
 export const studentNames = (value: string) => value.split(/[\s,،]+/).filter(Boolean);
@@ -28,7 +28,7 @@ export function QuizStudentPicker({selected, onChange, management}: {
   return <fieldset className="quiz-picker rounded-lg border border-slate-200 p-3">
     <legend>دانشجویان مجاز ({selected.length.toLocaleString('fa-IR')})</legend>
     <div className="quiz-picker-search">
-      <label className="quiz-field">جست‌وجوی نام یا نام کاربری<input className={quizInput} value={search} onChange={event => setSearch(event.target.value)}
+      <label className="quiz-field">جست‌وجوی نام، نام کاربری یا شمارهٔ دانشجویی<input className={quizInput} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); if (!busy) void load(0, search);}}}/></label>
       <button type="button" className={quizButton} disabled={busy} onClick={() => void load(0, search)}>جست‌وجو</button>
     </div>

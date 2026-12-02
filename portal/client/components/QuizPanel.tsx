@@ -9,6 +9,8 @@ interface Quiz {
   id: string; title: string; content: Question[]; published: boolean; audience?: string[];
   course_name: string | null; deadline_at: string | null; duration_minutes: number | null;
   expiresAt?: string | null; questionCount?: number;
+  portal_profiles?: { first_name: string; last_name: string };
+  quiz_version?: string;
 }
 interface Result { score: number; submitted_at: string; portal_profiles: { first_name: string; last_name: string } }
 type Group = {id: string; name: string};
@@ -29,7 +31,7 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
   const [editing, setEditing] = useState<Quiz | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [view, setView] = useState<'quizzes' | 'students' | 'grades' | 'groups'>('quizzes');
-  const [student, setStudent] = useState<Student | null>(null);
+  const [foundStudents, setFoundStudents] = useState<Student[]>();
   const [audience, setAudience] = useState('');
   const [groups, setGroups] = useState<Group[]>();
   const [groupToApply, setGroupToApply] = useState('');
@@ -191,20 +193,21 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
     {view === 'students' && role === 'teacher' && <>
       <form className="space-y-2" onSubmit={(event) => {
         event.preventDefault();
-        const username = new FormData(event.currentTarget).get('username');
-        setStudent(null);
-        void perform(async () => setStudent((await portal<{ student: Student }>({ action: 'quiz:student-lookup', username })).student));
+        const search = new FormData(event.currentTarget).get('search');
+        setFoundStudents(undefined);
+        void perform(async () => setFoundStudents((await portal<{ students: Student[] }>({ action: 'quiz:students', search })).students));
       }}>
-        <label className="block">نام کاربری دقیق دانشجو<input name="username" required dir="ltr" className={input} maxLength={32} /></label>
+        <label className="block">نام، نام کاربری یا شمارهٔ دانشجویی<input name="search" required dir="auto" className={input} maxLength={80} /></label>
         <button className={button} disabled={busy}>یافتن دانشجو</button>
       </form>
-      {student && <div className="rounded-lg bg-slate-50 p-3">
-        <p>{student.first_name} {student.last_name} · <bdi>{student.username}</bdi></p>
+      {foundStudents?.length === 0 && <p>دانشجوی فعالی با این مشخصات پیدا نشد.</p>}
+      {foundStudents?.map(student => <div key={student.username} className="rounded-lg bg-slate-50 p-3">
+        <p>{student.first_name} {student.last_name} · <bdi>{student.username}</bdi>{student.student_number && <> · <bdi>{student.student_number}</bdi></>}</p>
         <button type="button" className={button} onClick={() => {
           setAudience((value) => [...new Set([...value.split(/[\s,،]+/).filter(Boolean), student.username])].join(', '));
           setView('quizzes'); setEditorOpen(true);
         }}>{editing ? 'افزودن به پیش‌نویس در حال ویرایش' : 'افزودن به آزمون جدید'}</button>
-      </div>}
+      </div>)}
       {enrolled.length ? <ul className="space-y-2">{enrolled.map((name) => <li className="rounded-lg bg-slate-50 p-3" key={name}>
         <bdi>{name}</bdi> · {quizzes.filter((quiz) => quiz.audience?.includes(name)).map((quiz) => quiz.title).join('، ')}
       </li>)}</ul> : <p className="text-slate-600">هنوز دانشجویی به آزمون‌های شما اضافه نشده است.</p>}
@@ -215,7 +218,7 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
       </li>)}</ul> : <p className="text-slate-600">هنوز نمره‌ای ثبت نشده است.</p>)}
     {role === 'teacher' && <details hidden={view !== 'quizzes'} open={editorOpen} onToggle={event => setEditorOpen(event.currentTarget.open)}
       className="rounded-xl border border-slate-200 p-4">
-      <summary className="cursor-pointer font-bold">{editing ? 'ویرایش پیش‌نویس' : 'ساخت آزمون جدید'}</summary>
+      <summary className="cursor-pointer font-bold">{editing ? 'ویرایش آزمون' : 'ساخت آزمون جدید'}</summary>
       <form className="mt-4 quiz-form" onSubmit={create} key={formVersion}>
         <p className="text-sm text-slate-600">اعلان پس از انتشار آزمون برای دانشجویان منتخب ارسال می‌شود.</p>
         {!editing && <div className="flex flex-wrap gap-2">
@@ -268,6 +271,7 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
     {view === 'quizzes' && quizzes.map((quiz) => <article key={quiz.id} id={'quiz-' + quiz.id} tabIndex={linkedQuiz === quiz.id ? -1 : undefined}
       className="quiz-card space-y-3 rounded-xl border border-slate-200 p-4">
       <h3 className="font-bold">{quiz.title}</h3>
+      {management && quiz.portal_profiles && <p>سازنده: {quiz.portal_profiles.first_name} {quiz.portal_profiles.last_name}</p>}
       {(quiz.course_name || quiz.deadline_at || quiz.duration_minutes) && <p className="text-sm">
         {[quiz.course_name, quiz.deadline_at && `مهلت تا ${formatQuizTime(new Date(Date.parse(quiz.deadline_at) - 1000).toISOString())} به وقت تهران`,
           quiz.duration_minutes && `${quiz.duration_minutes.toLocaleString('fa-IR')} دقیقه از شروع`].filter(Boolean).join(' · ')}
@@ -275,27 +279,39 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
       {role === 'teacher' ? <>
         <p className="text-sm text-slate-600">{quiz.published ? quiz.deadline_at && Date.parse(quiz.deadline_at) <= Date.now() ? 'پایان‌یافته' : 'منتشر شده' : 'پیش‌نویس'} · {quiz.audience?.length ?? 0} دانشجوی مجاز</p>
         <div className="flex flex-wrap gap-2">
-          {!quiz.published && <>
+          {(!quiz.published || management) &&
             <button className={button} disabled={busy} onClick={() => {
               setEditing(quiz); setTitle(quiz.title); setAudience(quiz.audience?.join(', ') ?? ''); setSample(null); setCount(quiz.content.length); setFormVersion((version) => version + 1); setEditorOpen(true);
               setCourse(quiz.course_name); setDueDate(quiz.deadline_at ? quizDate(new Date(Date.parse(quiz.deadline_at) - 1000)) : '');
               setDuration(quiz.duration_minutes?.toString() ?? '');
-            }}>ویرایش پیش‌نویس</button>
+            }}>{quiz.published ? 'ویرایش آزمون' : 'ویرایش پیش‌نویس'}</button>}
+          {!quiz.published && <>
             <button className={button} disabled={busy || editing?.id === quiz.id} onClick={() => void perform(async () => {
               const { delivery } = await portal<{ delivery?: { sent: number; unlinked: number; failed: number; inactive: number } | null }>({ action: 'quiz:publish', id: quiz.id });
               await load();
               setNotice('آزمون منتشر شد.' + (delivery ? ` تلگرام: ${delivery.sent} ارسال شد، ${delivery.unlinked} حساب بدون اتصال، ${delivery.failed} ارسال ناموفق، ${delivery.inactive} حساب غیرفعال.`
                 : delivery === null ? ' وضعیت ارسال اعلان در دسترس نیست.' : ''));
             })}>انتشار آزمون</button>
-            {management && <button className={button} disabled={busy} onClick={() => {
-              if (!window.confirm('این پیش‌نویس حذف شود؟')) return;
+          </>}
+          {management && <>
+            <button className={button} disabled={busy} onClick={() => {
+              if (!window.confirm('آزمون و همهٔ پاسخ‌های آن برای همیشه حذف شوند؟')) return;
               void perform(async () => {
-                await portal({ action: 'quiz:delete-draft', id: quiz.id });
+                await portal({ action: 'quiz:delete', id: quiz.id });
                 if (editing?.id === quiz.id) { setEditing(null); setEditorOpen(false); }
                 await load();
-                setNotice('پیش‌نویس حذف شد.');
+                setNotice('آزمون حذف شد.');
               });
-            }}>حذف پیش‌نویس</button>}
+            }}>حذف آزمون</button>
+            <button className={button} disabled={busy} onClick={() => {
+              if (!window.confirm('پاسخ‌ها و زمان‌های شروع پاک شوند و آزمون برای ویرایش یا انتشار دوباره به پیش‌نویس برگردد؟')) return;
+              void perform(async () => {
+                await portal({ action: 'quiz:reset', id: quiz.id });
+                setResults(undefined);
+                await load();
+                setNotice('آزمون بازنشانی شد و در پیش‌نویس‌ها قابل ویرایش است.');
+              });
+            }}>بازنشانی آزمون</button>
           </>}
           {management && quiz.published && (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) &&
             <button className={button} disabled={busy} onClick={() => {
@@ -320,7 +336,7 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
         : quiz.duration_minutes && !quiz.expiresAt ? <div className="space-y-2">
           <p>{quiz.questionCount?.toLocaleString('fa-IR')} سؤال. شمارش زمان با زدن دکمه شروع می‌شود.</p>
           <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
-            const data = await portal<{ expiresAt: string; serverNow: number; content: Question[] }>({ action: 'quiz:start', id: quiz.id });
+            const data = await portal<{ expiresAt: string; serverNow: number; content: Question[] }>({ action: 'quiz:start', id: quiz.id, version: quiz.quiz_version });
             void portal({action:'service:opened',target:'quizzes'}).catch(() => {});
             selectedQuiz.current = quiz.id;
             setClockOffset(data.serverNow - Date.now());
@@ -334,7 +350,8 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           void perform(async () => {
-            const { score } = await portal<{ score: number }>({ action: 'quiz:submit', id: quiz.id, answers: quiz.content.map((_, index) => Number(data.get(`answer-${index}`))) });
+            const { score } = await portal<{ score: number }>({ action: 'quiz:submit', id: quiz.id, version: quiz.quiz_version,
+              answers: quiz.content.map((_, index) => Number(data.get(`answer-${index}`))) });
             setScores((previous) => ({ ...previous, [quiz.id]: score }));
           });
         }}>

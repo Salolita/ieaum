@@ -24,6 +24,7 @@ function Panel() {
   const [alert, setAlert] = useState('');
   const [busy, setBusy] = useState(false);
   const [canManage, setCanManage] = useState(false);
+  const [canManageQuizzes, setCanManageQuizzes] = useState(false);
   const quizManagement = new URLSearchParams(location.search).get('quizzes') === 'manage';
   const [checkingLiveCode, setCheckingLiveCode] = useState(false);
   useEffect(() => {
@@ -45,10 +46,17 @@ function Panel() {
 
   useEffect(() => {
     setCanManage(false);
+    setCanManageQuizzes(false);
     if (!account) return;
     const controller = new AbortController();
     void fetch('/api/account?siteManagement=1&scope=access', { cache: 'no-store', signal: controller.signal })
-      .then(async (response) => { if (response.ok && !controller.signal.aborted) setCanManage((await response.json()).canManage === true); })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const access = await response.json();
+        if (controller.signal.aborted) return;
+        setCanManage(access.canManage === true);
+        setCanManageQuizzes(access.canManageQuizzes === true);
+      })
       .catch(() => {});
     return () => controller.abort();
   }, [account]);
@@ -97,7 +105,7 @@ function Panel() {
       <button type="button" onClick={() => setAlert(uniLudoTelegramOnly)}>{uniLudoLabel}</button>
       <button type="button" onClick={() => setAlert(notesSiteNotice)}>{notesLabel}</button>
     </nav>}
-    {account && canManage && <div className="panel-admin">
+    {account && (canManage || canManageQuizzes) && <div className="panel-admin">
       <hr />
       <nav className="panel-services" aria-labelledby="panel-admin-heading">
         <h2 id="panel-admin-heading">اختصاصی مدیر</h2>
@@ -113,7 +121,7 @@ function Panel() {
       </p><button type="button" aria-label="بستن اعلان" onClick={() => setAlert('')}>×</button>
     </div>}
     <main className="account-ui text-slate-900">
-      {account ? <AccountPanel key={String(quizManagement && canManage)} account={account} managingQuizzes={quizManagement && canManage} onLogout={() => { sessionStorage.setItem('ieaum-logged-out', '1'); setAccount(null); }} />
+      {account ? <AccountPanel key={String(quizManagement && canManageQuizzes)} account={account} managingQuizzes={quizManagement && canManageQuizzes} onLogout={() => { sessionStorage.setItem('ieaum-logged-out', '1'); setAccount(null); }} />
         : <section className="solver-panel mx-auto max-w-lg space-y-4 p-5 sm:p-7">
           <h1 className="service-page-title">ورود به پنل <bdi>IEAUM</bdi></h1>
           {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}

@@ -25,11 +25,14 @@ export interface PlayerState {
     captures: number;
     eventsTriggered: number;
     finishRank: number | null;
+    missedRolls?: number;
+    eliminated?: boolean;
 }
 export interface MatchState {
     config: GameConfig;
     playForPlaces?: boolean;
     opening?: boolean;
+    pointsByCapacity?: boolean;
     deadlineAt?: number;
     onlineRoll?: {
         revision: number;
@@ -92,6 +95,7 @@ export declare function isCampusEventIndex(trackIndex: number, ruleMode: RuleMod
  */
 export declare function createInitialMatch(config: GameConfig, customHumanName?: string): MatchState;
 export declare function getActivePlayer(state: MatchState): PlayerState;
+export declare function timeoutRoll(state: MatchState): MatchState;
 export declare function getGraduatedCount(pawns: PawnState[], playerId: number): number;
 /**
  * Computes all legal moves for `playerId` given `diceValue` (1..6).

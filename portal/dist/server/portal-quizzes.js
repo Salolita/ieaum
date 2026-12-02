@@ -1,8 +1,9 @@
-import { field, limit, PortalError, query, rpc, uuidPattern, write } from "./portal-store.js";
+import { field, limit, PortalError, query, rpc, studentNumber, uuidPattern, write } from "./portal-store.js";
+import { admins } from "./account-review.js";
 import { ownerAccount, recordDeparture } from "./presence.js";
 import { telegram } from "./telegram-delivery.js";
 import { endOfQuizDate, formatQuizTime, quizDate } from "../client/utils/quiz-time.js";
-const quizFields = "id,title,published,content,audience,course_name,deadline_at,duration_minutes";
+const quizFields = "id,title,published,content,audience,course_name,deadline_at,duration_minutes,quiz_version";
 const usernamePattern = /^[a-z0-9_][a-z0-9_.-]{2,31}$/;
 async function activeStudents(usernames, extra = "") {
   if (!usernames.length) return [];
@@ -78,8 +79,9 @@ async function publishedNotice(quiz, teacher) {
   }
   return { sent, unlinked: students.length - contacts.length, failed: contacts.length - sent, inactive: quiz.audience.length - students.length };
 }
+const quizManager = (profile) => Boolean(profile && (ownerAccount(profile) || profile.telegram_id && process.env.TELEGRAM_ADMIN_IDS?.trim() && admins().includes(profile.telegram_id)));
 async function quizAction(action, body, profile) {
-  const manager = body.management === true && ownerAccount(profile);
+  const manager = body.management === true && quizManager(profile);
   if (body.management === true && !manager) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
   const teacher = profile.role === "teacher" || manager;
   const own = manager ? {} : { owner_id: `eq.${profile.id}` };
@@ -115,17 +117,20 @@ async function quizAction(action, body, profile) {
     return studentGroups(action, body, profile.id);
   }
   if (action === "quiz:students" && teacher) {
-    const term = field(body, "search").trim().toLowerCase();
+    const term = studentNumber(field(body, "search")).toLowerCase().replace(/\s+/gu, " ");
     if (term.length > 80 || /[^\p{L}\p{M}\p{N} ._\u200c-]/u.test(term)) return { students: [], more: false };
     const offset = Number(body.offset ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0641\u0647\u0631\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-    const match = `ilike.*${term.replaceAll("_", "\\_")}*`;
+    const filters = term.split(" ").filter(Boolean).map((part) => {
+      const match = `ilike.*${part.replaceAll("_", "\\_")}*`;
+      return `or(username.${match},first_name.${match},last_name.${match},student_number.${match})`;
+    });
     const students = await query("portal_profiles", {
       role: "eq.student",
       active: "eq.true",
-      select: "username,first_name,last_name",
+      select: "username,first_name,last_name,student_number",
       order: "username.asc",
-      ...term ? { or: `(username.${match},first_name.${match},last_name.${match})` } : {},
+      ...filters.length ? { and: `(${filters.join(",")})` } : {},
       limit: "31",
       offset: String(offset)
     });
@@ -143,7 +148,7 @@ async function quizAction(action, body, profile) {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5e3) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     const quizzes = await query("portal_quizzes", {
       ...teacher ? own : visible,
-      select: quizFields,
+      select: quizFields + (manager ? ",portal_profiles(first_name,last_name)" : ""),
       order: manager ? "created_at.desc,id.desc" : "created_at.desc",
       limit: manager ? "51" : "50",
       ...offset ? { offset: String(offset) } : {}
@@ -196,13 +201,19 @@ async function quizAction(action, body, profile) {
     if (action === "quiz:update") {
       const id2 = field(body, "id");
       if (!uuidPattern.test(id2)) throw new PortalError(422, "\u0622\u0632\u0645\u0648\u0646 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+      if (manager) {
+        if (!await rpc("portal_edit_quiz_as_manager", { p_quiz: id2, p_values: draft })) {
+          throw new PortalError(409, "\u0627\u06AF\u0631 \u0622\u0632\u0645\u0648\u0646 \u0634\u0631\u0648\u0639 \u0634\u062F\u0647 \u06CC\u0627 \u067E\u0627\u0633\u062E \u062F\u0627\u0631\u062F\u060C \u067E\u06CC\u0634 \u0627\u0632 \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0622\u0646 \u0631\u0627 \u0628\u0627\u0632\u0646\u0634\u0627\u0646\u06CC \u06A9\u0646\u06CC\u062F.");
+        }
+        return { ok: true };
+      }
       const updated = await write("portal_quizzes", "PATCH", draft, {
         id: `eq.${id2}`,
         ...own,
         published: "eq.false",
         select: "id"
       });
-      if (!updated.length) throw new PortalError(409, manager ? "\u0627\u06CC\u0646 \u0622\u0632\u0645\u0648\u0646 \u062F\u06CC\u06AF\u0631 \u067E\u06CC\u0634\u200C\u0646\u0648\u06CC\u0633 \u0646\u06CC\u0633\u062A." : "\u0641\u0642\u0637 \u067E\u06CC\u0634\u200C\u0646\u0648\u06CC\u0633\u200C\u0647\u0627\u06CC \u062E\u0648\u062F\u062A\u0627\u0646 \u0642\u0627\u0628\u0644 \u0648\u06CC\u0631\u0627\u06CC\u0634\u200C\u0627\u0646\u062F.");
+      if (!updated.length) throw new PortalError(409, "\u0641\u0642\u0637 \u067E\u06CC\u0634\u200C\u0646\u0648\u06CC\u0633\u200C\u0647\u0627\u06CC \u062E\u0648\u062F\u062A\u0627\u0646 \u0642\u0627\u0628\u0644 \u0648\u06CC\u0631\u0627\u06CC\u0634\u200C\u0627\u0646\u062F.");
     } else {
       await write("portal_quizzes", "POST", { owner_id: profile.id, ...draft });
     }
@@ -212,6 +223,9 @@ async function quizAction(action, body, profile) {
   if (!uuidPattern.test(id)) throw new PortalError(422, "\u0622\u0632\u0645\u0648\u0646 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   const [quiz] = await query("portal_quizzes", { id: `eq.${id}`, ...teacher ? own : visible, select: quizFields });
   if (!quiz) throw new PortalError(404, "\u0622\u0632\u0645\u0648\u0646 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+  if (!teacher && (action === "quiz:start" || action === "quiz:submit") && body.version !== void 0 && body.version !== quiz.quiz_version) {
+    throw new PortalError(409, "\u0622\u0632\u0645\u0648\u0646 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u0635\u0641\u062D\u0647 \u0631\u0627 \u062A\u0627\u0632\u0647\u200C\u0633\u0627\u0632\u06CC \u06A9\u0646\u06CC\u062F.");
+  }
   if (action === "quiz:publish" && teacher) {
     if (quiz.deadline_at && Date.parse(quiz.deadline_at) <= Date.now()) throw new PortalError(422, "\u0645\u0647\u0644\u062A \u0622\u0632\u0645\u0648\u0646 \u06AF\u0630\u0634\u062A\u0647 \u0627\u0633\u062A. \u0627\u0628\u062A\u062F\u0627 \u067E\u06CC\u0634\u200C\u0646\u0648\u06CC\u0633 \u0631\u0627 \u0648\u06CC\u0631\u0627\u06CC\u0634 \u06A9\u0646\u06CC\u062F.");
     const [published] = await write("portal_quizzes", "PATCH", { published: true }, {
@@ -235,10 +249,14 @@ async function quizAction(action, body, profile) {
     if (!closed.length) throw new PortalError(409, "\u0627\u06CC\u0646 \u0622\u0632\u0645\u0648\u0646 \u062F\u06CC\u06AF\u0631 \u0628\u0627\u0632 \u0646\u06CC\u0633\u062A.");
     return { ok: true };
   }
-  if (manager && action === "quiz:delete-draft") {
+  if (manager && action === "quiz:reset") {
+    if (!await rpc("portal_reset_quiz", { p_quiz: id })) throw new PortalError(404, "\u0622\u0632\u0645\u0648\u0646 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+    return { ok: true };
+  }
+  if (manager && (action === "quiz:delete-draft" || action === "quiz:delete")) {
     const removed = await write("portal_quizzes", "DELETE", void 0, {
       id: "eq." + id,
-      published: "eq.false",
+      ...action === "quiz:delete-draft" ? { published: "eq.false" } : {},
       select: "id"
     });
     if (!removed.length) throw new PortalError(409, "\u0627\u06CC\u0646 \u0622\u0632\u0645\u0648\u0646 \u062F\u06CC\u06AF\u0631 \u067E\u06CC\u0634\u200C\u0646\u0648\u06CC\u0633 \u0646\u06CC\u0633\u062A.");
@@ -264,12 +282,19 @@ async function quizAction(action, body, profile) {
       throw new PortalError(422, "\u0628\u0631\u0627\u06CC \u0647\u0645\u0647\u0654 \u0645\u0631\u062D\u0644\u0647\u200C\u0647\u0627 \u06AF\u0632\u06CC\u0646\u0647 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F.");
     }
     const score = quiz.content.reduce((total, question, index) => total + Number(question.correct === answers[index]), 0);
-    const saved = await rpc("portal_submit_quiz", { p_quiz: id, p_student: profile.id, p_answers: answers, p_score: score });
+    const saved = await rpc("portal_submit_quiz_checked", {
+      p_quiz: id,
+      p_student: profile.id,
+      p_answers: answers,
+      p_score: score,
+      p_version: quiz.quiz_version
+    });
     if (saved === null) throw new PortalError(409, "\u0622\u0632\u0645\u0648\u0646 \u0634\u0631\u0648\u0639 \u0646\u0634\u062F\u0647 \u06CC\u0627 \u0645\u0647\u0644\u062A \u067E\u0627\u0633\u062E\u200C\u06AF\u0648\u06CC\u06CC \u062A\u0645\u0627\u0645 \u0634\u062F\u0647 \u0627\u0633\u062A.");
     return { score: saved };
   }
   throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0627\u06CC\u0646 \u0639\u0645\u0644\u06CC\u0627\u062A \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
 }
 export {
-  quizAction
+  quizAction,
+  quizManager
 };

@@ -9,6 +9,7 @@ interface PlayerHudCardProps {
   graduatedCount: number;
   isActive: boolean;
   compact?: boolean;
+  present?: boolean;
 }
 
 export const PlayerHudCard: React.FC<PlayerHudCardProps> = ({
@@ -16,6 +17,7 @@ export const PlayerHudCard: React.FC<PlayerHudCardProps> = ({
   graduatedCount,
   isActive,
   compact = false,
+  present,
 }) => {
   const faculty = TEAMS[player.teamId];
 
@@ -66,6 +68,7 @@ export const PlayerHudCard: React.FC<PlayerHudCardProps> = ({
         {/* Unboxed quiet metadata line */}
         <div className="flex items-center gap-1.5 text-[11px] text-[#A4BDCB] mt-0.5 truncate">
           <span>{faculty.shortName}</span>
+          {player.eliminated ? <span>· حذف شده</span> : present !== undefined && <span>· {present ? 'حاضر' : 'قطع اتصال'}</span>}
           {player.captures > 0 && (
             <>
               <span aria-hidden="true">·</span>

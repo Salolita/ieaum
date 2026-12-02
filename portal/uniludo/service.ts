@@ -16,9 +16,12 @@ export interface RoomSummary {
   id: string; title: string; capacity: 2 | 3 | 4; mode: RoomMode;
   status: 'waiting' | 'playing' | 'finished' | 'closed'; count: number; owner: boolean; joined: boolean;
 }
-export interface RoomMember { team: TeamId; name: string }
+export interface RoomMember { team: TeamId; name: string; present?: boolean }
 export interface OnlineRoom extends RoomSummary {
-  team: TeamId | null; members: RoomMember[]; state: MatchState | null; revision: number;
+  team: TeamId | null; members: RoomMember[]; state: MatchState | null; revision: number; clockMs?: number;
+}
+export function placementPoints(capacity: RoomSummary['capacity'], place: number, eliminated = false) {
+  return eliminated ? 0 : Math.max(0, (capacity - place) * 5);
 }
 export const roomIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export type RankedRoll = Omit<ReturnType<typeof rollDice>, 'nextState'>;

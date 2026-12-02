@@ -4,6 +4,7 @@ import { maxImageBytes, maxPages, ranking, readQuestions, timeline, visibleStep 
 import { availableRoom, deletePresentation, editPresentation, expiration, ownedPresentations, retention } from "../server/erae-owner.js";
 import { ownerAccount, recordDeparture } from "../server/presence.js";
 import { automationReady } from "../server/weekly-worker.js";
+import { deliverPresentationExpiry } from "../server/erae-expiry.js";
 const fail = (status, message) => {
   throw new PortalError(status, message);
 };
@@ -22,6 +23,54 @@ function assertRun(current, loaded, requested) {
   }
 }
 const playerFor = (room, key) => Object.hasOwn(room.body.players, key) ? room.body.players[key] : void 0;
+const inProgress = (room) => room.body.position >= 0 && room.body.position < timeline(room.page_count, room.body.questions).length - 1;
+async function attendancePulse(room, playerKey, number = null) {
+  await rpc("erae_attendance_pulse", {
+    p_room: room.id,
+    p_run: runId(room),
+    p_run_key: room.body.runKey ?? null,
+    p_player: playerKey,
+    p_number: number
+  }).catch(() => void 0);
+}
+async function roster(room) {
+  const run = runId(room);
+  const players = new Map(Object.entries(room.body.players).map(([key, player]) => [player.studentKey ?? key, {
+    id: digest(key),
+    name: player.name,
+    answered: Object.keys(player.answers).length
+  }]));
+  const people = /* @__PURE__ */ new Map();
+  const cutoff = Date.now() - 2e4;
+  const activeRun = inProgress(room) && !room.moderation_disabled;
+  for (let offset = 0; ; offset += 500) {
+    const observed = await query("erae_attendance", {
+      room_id: "eq." + room.id,
+      select: "run_id,student_key,student_number,name,active_since,seconds",
+      order: "run_id.asc,student_key.asc",
+      limit: "500",
+      offset: String(offset)
+    });
+    for (const row of observed) {
+      const currentPlayer = players.get(row.student_key);
+      const prior = people.get(row.student_key);
+      const active = row.run_id === run && Boolean(currentPlayer) && activeRun && row.active_since !== null && Date.parse(row.active_since) > cutoff;
+      people.set(row.student_key, {
+        id: currentPlayer?.id ?? null,
+        name: currentPlayer?.name ?? row.name,
+        studentNumber: prior?.studentNumber ?? row.student_number,
+        seconds: (prior?.seconds ?? 0) + row.seconds,
+        active: prior?.active || active,
+        answered: currentPlayer?.answered ?? null
+      });
+    }
+    if (observed.length < 500) break;
+  }
+  for (const [key, player] of players) {
+    if (!people.has(key)) people.set(key, { ...player, studentNumber: null, seconds: null, active: null });
+  }
+  return { runId: run, participants: [...people.values()].sort((a, b) => a.studentNumber && b.studentNumber ? a.studentNumber.length - b.studentNumber.length || a.studentNumber.localeCompare(b.studentNumber) : a.studentNumber ? -1 : b.studentNumber ? 1 : a.name.localeCompare(b.name, "fa")) };
+}
 function view(room, player, admin = false) {
   const steps = timeline(room.page_count, room.body.questions);
   const step = visibleStep(room.body, steps, player);
@@ -98,6 +147,7 @@ var erae_tori_default = {
     try {
       const params = new URL(request.url).searchParams;
       const action = params.get("action");
+      if (action === "expiry-worker") return await deliverPresentationExpiry(request);
       const get = request.method === "GET";
       if (!get && request.method !== "POST") return fail(405, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
       const origin = request.headers.get("origin");
@@ -163,6 +213,7 @@ var erae_tori_default = {
             }
             return { body: next.body };
           });
+          await attendancePulse(saved, playerKey2, number);
           return reply({ access, ...newPlayer ? { recovery } : {}, view: view(saved, playerFor(saved, playerKey2)) });
         }
         const playerKey = digest(key);
@@ -175,7 +226,10 @@ var erae_tori_default = {
           }
           return reply({ ok: true });
         }
-        if (get && action === "state") return reply(view(room2, player));
+        if (get && action === "state") {
+          if (params.get("pulse") === "1") await attendancePulse(room2, playerKey);
+          return reply(view(room2, player));
+        }
         if (get && action === "image") {
           const step = visibleStep(room2.body, timeline(room2.page_count, room2.body.questions), player);
           if (step.type === "slide" && String(step.page) === params.get("page")) return image(room2.id, step.page);
@@ -257,19 +311,11 @@ var erae_tori_default = {
       }
       if (!uuidPattern.test(roomId)) return fail(404, "\u0627\u0631\u0627\u0626\u0647 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
       if (action === "participants" || action === "remove-participant") {
-        if (!ownerAccount(profile)) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
         if (get !== (action === "participants")) return fail(405, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room2 = await load({ id: `eq.${roomId}` });
-        const roster = (current) => ({
-          runId: runId(current),
-          participants: Object.entries(current.body.players).map(([key2, participant]) => ({
-            id: digest(key2),
-            name: participant.name,
-            answered: Object.keys(participant.answers).length
-          }))
-        });
-        if (get) return reply(roster(room2));
+        if (!ownerAccount(profile) && (!get || room2.owner_id !== profile.id)) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0641\u0647\u0631\u0633\u062A \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
+        if (get) return reply(await roster(room2));
         const data = await readBody(request, 2e3);
         const participantId = field(data, "participantId");
         if (!/^[a-f0-9]{64}$/.test(participantId) || typeof data.runId !== "string") return fail(422, "\u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
@@ -284,11 +330,19 @@ var erae_tori_default = {
           delete next.body.players[key2];
           return { body: next.body };
         });
-        return reply(roster(saved));
+        return reply(await roster(saved));
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });
       if (!get && action === "delete") return reply({ ok: Boolean((await deletePresentation(profile.id, roomId)).length) });
       if (room.moderation_disabled) return fail(403, "\u0627\u06CC\u0646 \u0627\u0631\u0627\u0626\u0647 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
+      if (!get && action === "extend") {
+        await limit(`erae-extend:${profile.id}`, 30);
+        const expected = field(await readBody(request, 1e3), "expiresAt");
+        if (!expected || !Number.isFinite(Date.parse(expected))) return fail(422, "\u0632\u0645\u0627\u0646 \u062D\u0630\u0641 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+        const expiresAt = await rpc("erae_extend_retention", { p_room: room.id, p_owner: profile.id, p_expected: expected });
+        if (!expiresAt) return fail(409, "\u0632\u0645\u0627\u0646 \u062D\u0630\u0641 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u0635\u0641\u062D\u0647 \u0631\u0627 \u062A\u0627\u0632\u0647\u200C\u0633\u0627\u0632\u06CC \u06A9\u0646\u06CC\u062F.");
+        return reply({ expiresAt });
+      }
       if (!get && action === "metadata") {
         const data = await readBody(request, 4e3);
         const title = field(data, "title").trim();

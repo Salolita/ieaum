@@ -34,13 +34,16 @@ export interface RoomSummary {
 export interface RoomMember {
     team: TeamId;
     name: string;
+    present?: boolean;
 }
 export interface OnlineRoom extends RoomSummary {
     team: TeamId | null;
     members: RoomMember[];
     state: MatchState | null;
     revision: number;
+    clockMs?: number;
 }
+export declare function placementPoints(capacity: RoomSummary['capacity'], place: number, eliminated?: boolean): number;
 export declare const roomIdPattern: RegExp;
 export type RankedRoll = Omit<ReturnType<typeof rollDice>, 'nextState'>;
 export type RankedMove = Omit<MoveOutcome, 'nextState'>;

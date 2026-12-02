@@ -1,4 +1,4 @@
-import type {GridCoord} from '../../../portal/uniludo/constants';
+import type {GridCoord, TeamId} from '../../../portal/uniludo/constants';
 import {getActivePlayer, getGraduatedCount, type LegalMove, type MatchState} from '../../../portal/uniludo/rules';
 import {DiceWidget} from './DiceWidget';
 import {MenchBoard, type PawnFlight} from './MenchBoard';
@@ -6,10 +6,11 @@ import {PlayerHudCard} from './PlayerHudCard';
 import {TurnClock} from './TurnClock';
 
 export function GameArena({match, dice, rolling, canRoll, interactive, legalMoves, pawnFlight,
-  captureFlashCoord = null, prompt, onRoll, onMove, deadline}: {
+  captureFlashCoord = null, prompt, onRoll, onMove, deadline, presence}: {
   match: MatchState; dice: number; rolling: boolean; canRoll: boolean; interactive: boolean; legalMoves: LegalMove[];
   pawnFlight?: PawnFlight; captureFlashCoord?: GridCoord | null; prompt: string; deadline?: number;
   onRoll: () => void; onMove: (move: LegalMove) => void;
+  presence?: Partial<Record<TeamId, boolean>>;
 }) {
   const activePlayer = getActivePlayer(match);
   // Spatial alignment: Top row [Left=Seat 1, Right=Seat 2], Bottom row [Left=Seat 0, Right=Seat 3]
@@ -25,7 +26,7 @@ export function GameArena({match, dice, rolling, canRoll, interactive, legalMove
       {seats.map(player => <div key={player.id} style={{gridColumn: player.id === 1 || player.id === 0 ? 1 : 2}}>
         <PlayerHudCard player={player}
         graduatedCount={getGraduatedCount(match.pawns, player.id)}
-        isActive={player.id === activePlayer.id && match.phase !== 'finished'} compact />
+        isActive={player.id === activePlayer.id && match.phase !== 'finished'} present={presence?.[player.teamId]} compact />
       </div>)}
     </div>;
   }
