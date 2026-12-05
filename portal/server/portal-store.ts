@@ -97,7 +97,7 @@ export function cookieValue(request: Request) {
   return cookie ?? null;
 }
 
-export async function currentProfile(request: Request) {
+export async function currentProfile(request: Request, includeInactive = false) {
   const cookie = cookieValue(request);
   if (!cookie) return null;
   const [session] = await query<{ profile_id: string }[]>('portal_sessions', {
@@ -105,7 +105,7 @@ export async function currentProfile(request: Request) {
   });
   if (!session) return null;
   const [profile] = await query<Profile[]>('portal_profiles', {
-    id: `eq.${session.profile_id}`, active: 'eq.true',
+    id: `eq.${session.profile_id}`, ...(includeInactive ? {} : { active: 'eq.true' }),
     select: 'id,username,role,first_name,last_name,active,course_name,telegram_id', limit: '1',
   });
   return profile ?? null;

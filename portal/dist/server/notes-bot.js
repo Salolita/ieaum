@@ -52,14 +52,22 @@ async function saveNotesLink(chat, replyTo, value) {
     await telegram("sendMessage", { chat_id: chat, text: notesPrompt, reply_markup: { force_reply: true } });
     return true;
   }
-  await write("portal_bot_preferences", "PATCH", { notes_group_url: url }, { id: "eq.1" });
+  await storeNotesLink(url);
   await notesMenu(chat);
   return true;
+}
+function validNotesLink(value) {
+  return groupUrl(value);
+}
+async function storeNotesLink(url) {
+  return write("portal_bot_preferences", "PATCH", { notes_group_url: url }, { id: "eq.1", select: "id" });
 }
 export {
   notesLabel,
   notesMenu,
   openNotesSettings,
   readNotesLink,
-  saveNotesLink
+  saveNotesLink,
+  storeNotesLink,
+  validNotesLink
 };

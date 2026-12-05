@@ -1,0 +1,142 @@
+import { controlCenterPresentationRoster } from '../api/erae-tori.js';
+import { attendanceStatus } from '../client/utils/erae-attendance.js';
+import { csvText } from '../client/utils/csv.js';
+import { changeAccountAccess } from './account-actions.js';
+import { reviewAccountApplication } from './account-review.js';
+import { andazReport } from './andaz-report.js';
+import * as data from './control-center-data.js';
+import { loadHomeContent, saveHomeContent } from './home-content.js';
+import { readNotesLink, storeNotesLink, validNotesLink } from './notes-bot.js';
+import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, type Profile } from './portal-store.js';
+import { controlCenterQuizAction } from './portal-quizzes.js';
+import { ownerTelegram } from './presence.js';
+import { moderateComment } from './site-comments.js';
+import { loadContactContent, saveContactContent } from './site-contacts.js';
+import { moderatePresentation } from './site-management.js';
+
+const quizActions = new Set([
+  'quiz:list','quiz:create','quiz:update','quiz:publish','quiz:close','quiz:reset','quiz:delete','quiz:delete-draft',
+  'quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:group-save',
+]);
+
+export function controlCenterOrigin() {
+  const configured = process.env.CONTROL_CENTER_ORIGIN?.trim();
+  if (!configured) return 'https://ieaum.ir';
+  const url = new URL(configured);
+  if (url.origin !== configured || (url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname)))) {
+    throw new PortalError(503, 'مبدأ داشبورد آماده نیست.');
+  }
+  return configured;
+}
+
+export async function controlCenter(request: Request): Promise<Response> {
+  try {
+    if (request.method !== 'POST' && request.method !== 'GET') throw new PortalError(405, 'روش درخواست معتبر نیست.');
+    if (request.method === 'POST' && request.headers.get('origin') !== controlCenterOrigin()) {
+      throw new PortalError(403, 'مبدأ درخواست معتبر نیست.');
+    }
+    if (setting('PORTAL_ENABLED') !== 'true') throw new PortalError(503,'سامانهٔ حساب‌ها در دسترس نیست.');
+    const profile = await currentProfile(request, true);
+    if (!profile) throw new PortalError(401, 'ابتدا وارد حساب IEAUM شوید.');
+    if (!profile.active || profile.telegram_id !== ownerTelegram) {
+      throw new PortalError(403, 'دسترسی مالک IEAUM لازم است.', undefined, 'control-center-access');
+    }
+    const response = request.method === 'GET'
+      ? reply({ authorized:true })
+      : await perform(profile, await readBody(request, 57_000));
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    return response;
+  } catch (error) {
+    const response = error instanceof PortalError ? reply({ error:error.message, field:error.field, code:error.code },error.status)
+      : reply({ error:'اطلاعات داشبورد در دسترس نیست. دوباره تلاش کنید.' },503);
+    response.headers.set('Cache-Control','private, no-store');
+    return response;
+  }
+}
+
+async function perform(profile: Profile, body: Record<string, unknown>): Promise<Response> {
+  const action = field(body,'action');
+  if (quizActions.has(action)) return reply(await controlCenterQuizAction(action,body,profile));
+  switch (action) {
+    case 'overview': return reply(await data.overview(body.range));
+    case 'home:read': return reply({ content:await loadHomeContent() });
+    case 'home:save': return saveHomeContent(profile.id, body.content);
+    case 'contacts:read': return reply({ content:await loadContactContent() });
+    case 'contacts:save': return saveContactContent(profile.id, body.content);
+    case 'comments': return reply(await data.comments(body));
+    case 'comment:reply':
+    case 'comment:delete': return moderateComment(profile.id,{ ...body, action: action.slice(8) });
+    case 'accounts': return reply(await data.accountRows(body,false));
+    case 'account-reviews': return reply(await data.accountRows(body,true));
+    case 'account:enable':
+    case 'account:disable': {
+      const id = data.requireId(body);
+      const reason = field(body,'reason').trim();
+      if (id === profile.id || reason.length > 600 || (action === 'account:disable' && !reason)) {
+        throw new PortalError(422,'حساب و علت تغییر را بررسی کنید.');
+      }
+      await limit('control-center-account:' + profile.id,24);
+      return reply(await changeAccountAccess(ownerTelegram,id,action==='account:enable'?'enable':'disable',reason));
+    }
+    case 'review:approve':
+    case 'review:reject': {
+      const id = data.requireId(body);
+      if (id === profile.id) throw new PortalError(403,'درخواست مالک از این صفحه قابل تغییر نیست.');
+      await limit('control-center-review:' + profile.id,30);
+      const result = await reviewAccountApplication(id,action==='review:approve'?'approve':'reject');
+      if (!result.decided) throw new PortalError(409,result.status);
+      return reply({ status:result.status, delivery:result.delivery });
+    }
+    case 'presentations': return reply(await data.presentations(body));
+    case 'presentation:enable':
+    case 'presentation:disable':
+    case 'presentation:delete': return moderatePresentation(profile.id,{ ...body, action:action.slice(13) });
+    case 'presentation:participants':
+    case 'presentation:attendance':
+    case 'presentation:remove': {
+      await limit('erae-moderate-players:' + profile.id,100);
+      const roster = await controlCenterPresentationRoster(data.requireId(body),action==='presentation:remove'?body:undefined);
+      if (action !== 'presentation:attendance') return reply(roster);
+      const rows = roster.participants.map(row => [
+        row.studentNumber??'',row.name,row.seconds??'',attendanceStatus(row.active),
+      ]);
+      return new Response(csvText([['شمارهٔ دانشجویی','نام','مدت حضور (ثانیه)','وضعیت'],...rows]),{
+        headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="erae-tori-attendance.csv"','Referrer-Policy':'no-referrer'},
+      });
+    }
+    case 'departures': return reply(await data.departures(body));
+    case 'andaz:report':
+      await limit('site-andaz-report:' + profile.id,100);
+      return andazReport(body,true);
+    case 'talent': return reply(await data.talent(body));
+    case 'notes:read': {
+      const url = await readNotesLink();
+      return reply({ configured:Boolean(url), privateInvite:Boolean(url && /t\.me\/(?:\+|joinchat\/)/.test(url)) });
+    }
+    case 'notes:save': {
+      const url = body.url === null ? null : validNotesLink(field(body,'url').trim());
+      if (body.url !== null && !url) throw new PortalError(422,'نشانی لینک گروه معتبر نیست.');
+      await limit('notes-link:' + ownerTelegram,15);
+      if (!(await storeNotesLink(url)).length) throw new PortalError(503,'تنظیمات جزوه‌خونه آماده نیست.');
+      return reply({ configured:Boolean(url), privateInvite:Boolean(url && /t\.me\/(?:\+|joinchat\/)/.test(url)) });
+    }
+    case 'menchak': return reply(await data.menchak(body));
+    case 'menchak:results': return reply(await data.menchakResults(body));
+    case 'menchak:ranking': return reply({ ranking:await rpc('portal_uniludo_leaderboard',{
+      p_profile:profile.id,p_sort:['points','wins','games'].includes(String(body.sort))?body.sort:'points',
+    }) });
+    case 'telegram': return reply(await data.telegramStatus());
+    case 'telegram:channels': return reply(await data.channels(body));
+    case 'telegram:announcements': return reply(await data.announcements(body));
+    case 'telegram:delivery': {
+      const [delivery] = await rpc<unknown[]>('portal_announcement_status',{p_admin:ownerTelegram,p_id:data.requireId(body)});
+      return reply({ delivery:delivery??null });
+    }
+    case 'health':
+      await limit('control-center-health:' + profile.id,35);
+      return reply(await data.serviceHealth(body.service));
+    default: throw new PortalError(404,'این عملیات در داشبورد تعریف نشده است.');
+  }
+}

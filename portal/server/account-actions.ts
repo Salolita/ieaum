@@ -1,5 +1,5 @@
 import { admins, reviewStatusText, type ReviewCallback } from './account-review.js';
-import { query, rpc, uuidPattern, write } from './portal-store.js';
+import { PortalError, query, rpc, uuidPattern, write } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
 import { jalaliDateLabel } from '../client/utils/jalali.js';
 
@@ -51,6 +51,29 @@ export async function accountForChat(chat: string) {
 async function accountById(id: string) {
   const [account] = await query<AccountDetails[]>('portal_profiles', { id: `eq.${id}`, select: profileFields, limit: '1' });
   return account;
+}
+
+export async function changeAccountAccess(actor: string, id: string, action: 'enable' | 'disable', reason: string) {
+  const target = await accountById(id);
+  if (!target || target.review_status !== 'approved') throw new PortalError(409, 'این حساب از این بخش قابل تغییر نیست.');
+  const protectedChats = [...new Set([actor, ...admins()])];
+  if ([target.telegram_id, target.former_telegram_id].some(chat => chat && protectedChats.includes(chat))) {
+    throw new PortalError(403, 'حساب مدیر از این بخش قابل تغییر نیست.');
+  }
+  if (target.active === (action === 'enable')) return { outcome: 'unchanged', delivery: 'not-applicable' };
+  await write('portal_account_actions', 'DELETE', undefined, {
+    actor_chat: `eq.${actor}`, profile_id: `eq.${id}`, operation: `eq.${action}`, expires_at: `lte.${new Date().toISOString()}`,
+  });
+  const [task] = await write<{ id: string }[]>('portal_account_actions', 'POST', {
+    actor_chat: actor, profile_id: id, operation: action, reason,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  }, { select: 'id' });
+  if (!task) throw new PortalError(409, 'ثبت تغییر انجام نشد.');
+  const outcome = await rpc<string>('portal_decide_account_action', { p_request: task.id, p_accept: true, p_protected: protectedChats });
+  if (outcome !== action) throw new PortalError(409, 'وضعیت حساب تغییر کرده است. فهرست را تازه‌سازی کنید.');
+  const delivery = target.telegram_id ? await send(target.telegram_id, action === 'enable'
+    ? 'حساب شما فعال شد. می‌توانید دوباره وارد شوید.' : `حساب شما غیرفعال شد.\nعلت: ${reason}`).then(() => 'sent', () => 'failed') : 'unlinked';
+  return { outcome, delivery };
 }
 
 export function statusMessage(account: AccountDetails) {

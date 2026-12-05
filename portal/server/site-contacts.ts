@@ -36,9 +36,18 @@ export async function readSiteContacts(request: Request) {
   return reply({ content: records?.[0]?.body ?? defaultContacts, canEdit: Boolean(records && admin) });
 }
 
+export async function loadContactContent() {
+  const [row] = await query<{ body: ContactContent }[]>('portal_site_contacts', { id: 'eq.1', select: 'body' });
+  return row?.body ?? defaultContacts;
+}
+
 export async function replaceSiteContacts(request: Request, submitted: unknown) {
   const admin = await siteAdmin(request);
   if (!admin) return reply({ error: 'دسترسی مدیریت محتوا لازم است.' }, 403);
+  return saveContactContent(admin, submitted);
+}
+
+export async function saveContactContent(admin: string, submitted: unknown) {
   await limit('site-contacts:' + admin, 12);
   const body = contacts(submitted);
   if (Buffer.byteLength(JSON.stringify(body), 'utf8') > 47_000) {

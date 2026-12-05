@@ -7,13 +7,16 @@ import { createLoginTicket } from "../server/portal-entry.js";
 import { currentProfile, field, limit, PortalError, readBody, reply, setting } from "../server/portal-store.js";
 import { talentAction } from "../server/talent-store.js";
 import { readNotesLink } from "../server/notes-bot.js";
+import { controlCenter, controlCenterOrigin } from "../server/control-center.js";
 const site = "https://ieaum.ir";
 var erae_session_default = {
   async fetch(request) {
     const params = new URL(request.url).searchParams;
+    if (params.get("controlCenter") === "1") return controlCenter(request);
     const mode = params.get("transfer");
     const transfer = mode === "1" || mode === "site";
-    const origin = mode === "site" ? setting("PORTAL_ORIGIN") : site;
+    const previewSite = process.env.VERCEL_ENV === "preview" && process.env.CONTROL_CENTER_ORIGIN ? controlCenterOrigin() : site;
+    const origin = mode === "site" ? setting("PORTAL_ORIGIN") : previewSite;
     const cors = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true", Vary: "Origin" };
     if (request.method === "GET" && !transfer) {
       if (params.get("notes") === "1") {

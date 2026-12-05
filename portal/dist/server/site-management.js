@@ -44,19 +44,7 @@ async function manageSite(request, body) {
       await limit("site-andaz-report:" + profile.id, 100);
       return andazReport(body);
     }
-    const id = typeof body.id === "string" ? body.id : "";
-    if (!uuidPattern.test(id) || !["delete", "disable", "enable"].includes(String(body.action))) {
-      throw new PortalError(422, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u062F\u06CC\u0631\u06CC\u062A \u0627\u0631\u0627\u0626\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-    }
-    await limit("site-presentations:" + profile.id, 50);
-    const [room] = body.action === "delete" ? await write("erae_rooms", "DELETE", void 0, { id: "eq." + id, select: "id" }) : await write(
-      "erae_rooms",
-      "PATCH",
-      { moderation_disabled: body.action === "disable" },
-      { ...availableRoom(), id: "eq." + id, select: "id" }
-    );
-    if (!room) throw new PortalError(404, "\u0627\u0631\u0627\u0626\u0647 \u062F\u06CC\u06AF\u0631 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
-    return reply({ ok: true });
+    return moderatePresentation(profile.id, body);
   }
   const scope = params.get("scope");
   const page = Number(params.get("page") ?? 1);
@@ -84,8 +72,24 @@ async function manageSite(request, body) {
   });
   return reply({ rooms: rooms.slice(0, 25), more: rooms.length > 25 && page < 1e3 });
 }
+async function moderatePresentation(admin, body) {
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!uuidPattern.test(id) || !["delete", "disable", "enable"].includes(String(body.action))) {
+    throw new PortalError(422, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u062F\u06CC\u0631\u06CC\u062A \u0627\u0631\u0627\u0626\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  }
+  await limit("site-presentations:" + admin, 50);
+  const [room] = body.action === "delete" ? await write("erae_rooms", "DELETE", void 0, { id: "eq." + id, select: "id" }) : await write(
+    "erae_rooms",
+    "PATCH",
+    { moderation_disabled: body.action === "disable" },
+    { ...availableRoom(), id: "eq." + id, select: "id" }
+  );
+  if (!room) throw new PortalError(404, "\u0627\u0631\u0627\u0626\u0647 \u062F\u06CC\u06AF\u0631 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+  return reply({ ok: true });
+}
 export {
   manageSite,
+  moderatePresentation,
   presenceMenu,
   presenceMenuLabel,
   updatePresence

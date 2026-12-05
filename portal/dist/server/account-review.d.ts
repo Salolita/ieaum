@@ -44,4 +44,10 @@ export interface ReviewCallback {
     };
 }
 export declare function decideReview(callback: ReviewCallback): Promise<void>;
+export declare function reviewAccountApplication(id: string, decision: 'approve' | 'reject', delegated?: boolean): Promise<{
+    account: AccountRequest;
+    status: string;
+    decided: boolean;
+    delivery: "failed" | "not-applicable" | "sent" | "unlinked";
+}>;
 export {};

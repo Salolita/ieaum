@@ -35,7 +35,7 @@ export interface Profile {
     telegram_id?: string | null;
 }
 export declare function cookieValue(request: Request): string | null;
-export declare function currentProfile(request: Request): Promise<Profile | null>;
+export declare function currentProfile(request: Request, includeInactive?: boolean): Promise<Profile | null>;
 export declare function reply(body: unknown, status?: number, session?: string | null): Response;
 export declare function readBody(request: Request, maxBytes?: number): Promise<Record<string, unknown>>;
 export declare const field: (body: Record<string, unknown>, name: string) => string;

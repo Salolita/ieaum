@@ -54,7 +54,13 @@ export async function saveNotesLink(chat: string, replyTo: string | undefined, v
     await telegram('sendMessage', { chat_id: chat, text: notesPrompt, reply_markup: { force_reply: true } });
     return true;
   }
-  await write('portal_bot_preferences', 'PATCH', { notes_group_url: url }, { id: 'eq.1' });
+  await storeNotesLink(url);
   await notesMenu(chat);
   return true;
+}
+
+export function validNotesLink(value: string) { return groupUrl(value); }
+
+export async function storeNotesLink(url: string | null) {
+  return write<{ id: number }[]>('portal_bot_preferences', 'PATCH', { notes_group_url: url }, { id: 'eq.1', select: 'id' });
 }

@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import api from '../api/erae-session.ts';
+import { fixtureSessions, controlCenterFixture, fixtureIds } from './fixtures/control-center.mts';
+
+const fixture = controlCenterFixture();
+const origin = 'https://ieaum.ir';
+const invoke = (session:string|null, body?:object, from=origin, upstream=false) => api.fetch(new Request(
+  (upstream?'https://numeralab.ieaum.ir/api/erae-session':origin+'/api/account')+'?controlCenter=1&role=super_admin',
+  { method:body?'POST':'GET',headers:{
+    ...(session?{Cookie:'__Host-ieaum='+fixtureSessions[session]}:{}),
+    ...(body?{Origin:from,'Content-Type':'application/json'}:{}),
+  },body:body?JSON.stringify(body):undefined }));
+const ok = async (body:object) => {
+  const res = await invoke('owner',body);
+  assert.equal(res.status,200,await res.clone().text());
+  assert.equal(res.headers.get('Cache-Control'),'private, no-store');
+  return res.json();
+};
+
+try {
+  assert.equal((await invoke(null)).status,401);
+  assert.equal((await invoke('expired')).status,401);
+  for (const role of ['student','teacher','detached','inactive']) {
+    assert.equal((await invoke(role)).status,403);
+    for (const action of ['accounts','andaz:report','comment:delete','health']) {
+      assert.equal((await invoke(role,{action,format:'passed'},origin,true)).status,403);
+    }
+  }
+  assert.equal((await invoke('owner',{action:'accounts'},'https://unrelated.example')).status,403);
+  assert.deepEqual(await (await invoke('owner')).json(),{authorized:true});
+  assert.ok(fixture.requests.every(item=>['portal_profiles','portal_sessions'].includes(item.table)));
+  assert.equal((await ok({action:'overview',range:'7d'})).metrics.length,5);
+  assert.match(fixture.requests.find(item=>item.table==='portal_talent_requests'&&item.method==='HEAD')?.filters.get('and')??'',/T00:00:00\+03:30/);
+  assert.equal((await ok({action:'home:read'})).content.heroTitle,'عنوان از پایگاه آزمایشی');
+  assert.ok((await ok({action:'contacts:read'})).content.groups.length>0);
+  for (const action of ['accounts','account-reviews','comments','presentations','departures','talent','menchak','menchak:results','telegram:announcements','telegram:channels']) {
+    const page=await ok({action,page:1});
+    assert.equal(page.rows.length,1,action);
+    assert.equal(page.more,false,action);
+  }
+  assert.equal((await invoke('owner',{action:'accounts',page:0})).status,422);
+  await ok({action:'accounts',search:'استاد آزمایشی',page:2});
+  const search = fixture.requests.findLast(item=>item.table==='portal_profiles');
+  assert.equal(search?.filters.get('offset'),'25');
+  assert.match(search?.filters.get('or')??'',/and\(first_name\.ilike/);
+  await ok({action:'comment:reply',id:fixtureIds.comment,message:'پاسخ آزمایشی'});
+  assert.equal((await ok({action:'comments'})).rows[0].cells[3],'پاسخ آزمایشی');
+  assert.deepEqual(await ok({action:'notes:read'}),{configured:true,privateInvite:true});
+  assert.equal((await invoke('owner',{action:'notes:save',url:'https://example.com/'})).status,422);
+  await ok({action:'notes:save',url:null});
+  assert.equal((await ok({action:'notes:read'})).configured,false);
+  assert.ok(Array.isArray((await ok({action:'quiz:list'})).quizzes));
+  assert.equal((await ok({action:'menchak:ranking'})).ranking[0].points,5);
+  assert.equal((await ok({action:'telegram'})).contacts,1);
+  assert.equal((await ok({action:'talent',kind:'delivery'})).rows.length,1);
+  assert.equal((await ok({action:'health',service:'live-code'})).engine,true);
+  assert.equal((await invoke('owner',{action:'health',service:'https://arbitrary.example'})).status,422);
+  const andaz=await ok({action:'andaz:report',format:'eligible-preview'});
+  assert.equal(andaz.cohort,1);
+  assert.ok(andaz.rows.some((row:string[])=>row[0]==='ریاضی عمومی ۲'));
+  for (const body of [{action:'andaz:report',format:'passed'},{action:'andaz:report',format:'eligible'},{action:'presentation:attendance',id:fixtureIds.room}]) {
+    const response=await invoke('owner',body);
+    assert.equal(response.status,200,await response.clone().text());
+    assert.match(response.headers.get('Content-Type')??'',/^text\/csv/);
+    assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+    const csv=new TextDecoder('utf-8',{ignoreBOM:true}).decode(await response.arrayBuffer());
+    assert.equal(csv.charCodeAt(0),0xFEFF);
+  }
+  assert.equal((await ok({action:'review:reject',id:fixtureIds.pending})).delivery,'unlinked');
+  assert.equal((await ok({action:'account-reviews'})).rows.length,0);
+  assert.equal((await invoke('owner',{action:'review:reject',id:fixtureIds.pending})).status,409);
+  assert.equal((await invoke('owner',{action:'telegram:send'})).status,404);
+  assert.ok(fixture.requests.some(item=>item.table==='portal_reject_account_request'));
+  console.log('Control Center: owner-only access, same-origin checks, filters, source reads, safe CSVs and isolated writes passed.');
+} finally {fixture.restore();}
+
+const db = new PGlite();
+try {
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create table public.portal_profiles(id uuid primary key, first_name text, last_name text,
+      username text, student_number text, active boolean, role text);`);
+  for (const migration of ['202611280001_uniludo_ranked','202611280002_uniludo_online']) {
+    await db.exec(await readFile(new URL('../supabase/migrations/' + migration + '.sql',import.meta.url),'utf8'));
+  }
+  await db.exec('grant all on public.portal_uniludo_rooms to service_role');
+  await db.exec(await readFile(new URL('../supabase/migrations/202612060001_control_center_menchak_read.sql',import.meta.url),'utf8'));
+  await db.exec('set role service_role');
+  await db.query('select id,title,mode,status,capacity,touched_at,player_count from public.portal_control_center_menchak_rooms');
+  await db.query('select room_id,title,points,completed_at from public.portal_control_center_menchak_results');
+  await db.query('select state from public.portal_uniludo_rooms');
+  await assert.rejects(db.query("update public.portal_control_center_menchak_rooms set title='not allowed'"),{code:'42501'});
+  await db.exec('reset role; set role ieaum_menchak_report_reader');
+  await assert.rejects(db.query('select state from public.portal_uniludo_rooms'),{code:'42501'});
+  await assert.rejects(db.query('select student_number from public.portal_uniludo_room_results'),{code:'42501'});
+  await assert.rejects(db.query("update public.portal_uniludo_rooms set title='not allowed'"),{code:'42501'});
+  for (const role of ['anon','authenticated']) {
+    await db.exec(`reset role; set role ${role}`);
+    await assert.rejects(db.query('select title from public.portal_uniludo_rooms'),{code:'42501'});
+    await assert.rejects(db.query('select title from public.portal_control_center_menchak_rooms'),{code:'42501'});
+    await assert.rejects(db.query('select title from public.portal_control_center_menchak_results'),{code:'42501'});
+  }
+  console.log('Control Center: local PostgreSQL verified narrow read-only Menchak grants and legacy RPC migrations.');
+} finally { await db.close(); }

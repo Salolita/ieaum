@@ -30,9 +30,16 @@ async function readSiteContacts(request) {
   ]);
   return reply({ content: records?.[0]?.body ?? defaultContacts, canEdit: Boolean(records && admin) });
 }
+async function loadContactContent() {
+  const [row] = await query("portal_site_contacts", { id: "eq.1", select: "body" });
+  return row?.body ?? defaultContacts;
+}
 async function replaceSiteContacts(request, submitted) {
   const admin = await siteAdmin(request);
   if (!admin) return reply({ error: "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0645\u062D\u062A\u0648\u0627 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A." }, 403);
+  return saveContactContent(admin, submitted);
+}
+async function saveContactContent(admin, submitted) {
   await limit("site-contacts:" + admin, 12);
   const body = contacts(submitted);
   if (Buffer.byteLength(JSON.stringify(body), "utf8") > 47e3) {
@@ -49,6 +56,8 @@ async function replaceSiteContacts(request, submitted) {
   return reply({ content: body, canEdit: true });
 }
 export {
+  loadContactContent,
   readSiteContacts,
-  replaceSiteContacts
+  replaceSiteContacts,
+  saveContactContent
 };

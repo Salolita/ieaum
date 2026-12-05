@@ -20,6 +20,10 @@ export interface AccountDetails {
     course_name: string | null;
 }
 export declare function accountForChat(chat: string): Promise<AccountDetails>;
+export declare function changeAccountAccess(actor: string, id: string, action: 'enable' | 'disable', reason: string): Promise<{
+    outcome: string;
+    delivery: string;
+}>;
 export declare function statusMessage(account: AccountDetails): string;
 export declare function showProfile(chat: string, account: AccountDetails, editUrl: string): Promise<void>;
 export declare function manageAccountRow(chat: string, id: string): Promise<void>;

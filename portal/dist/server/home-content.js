@@ -26,15 +26,19 @@ async function siteAdmin(request) {
   return profile?.telegram_id && admins().includes(String(profile.telegram_id)) ? profile.id : void 0;
 }
 async function readHomeContent(request) {
-  const [[record], admin] = await Promise.all([
-    query("portal_home_content", { id: "eq.1", select: "body" }),
-    siteAdmin(request)
-  ]);
-  return reply({ content: { ...defaultHomeContent, ...record?.body }, canEdit: Boolean(admin) });
+  const [content, admin] = await Promise.all([loadHomeContent(), siteAdmin(request)]);
+  return reply({ content, canEdit: Boolean(admin) });
+}
+async function loadHomeContent() {
+  const [record] = await query("portal_home_content", { id: "eq.1", select: "body" });
+  return { ...defaultHomeContent, ...record?.body };
 }
 async function replaceHomeContent(request, submitted) {
   const admin = await siteAdmin(request);
   if (!admin) return reply({ error: "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0645\u062D\u062A\u0648\u0627 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A." }, 403);
+  return saveHomeContent(admin, submitted);
+}
+async function saveHomeContent(admin, submitted) {
   await limit("site-content:" + admin, 12);
   if (!submitted || typeof submitted !== "object" || Array.isArray(submitted)) {
     return reply({ error: "\u0645\u062D\u062A\u0648\u0627 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." }, 422);
@@ -75,7 +79,9 @@ async function replaceHomeContent(request, submitted) {
   return reply({ content: body, canEdit: true });
 }
 export {
+  loadHomeContent,
   readHomeContent,
   replaceHomeContent,
+  saveHomeContent,
   siteAdmin
 };

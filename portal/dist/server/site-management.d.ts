@@ -2,3 +2,4 @@ export declare const presenceMenuLabel = "\u0627\u0639\u0644\u0627\u0646 \u062E\
 export declare function presenceMenu(chat: string, messageId?: number): Promise<void>;
 export declare function updatePresence(chat: string, action: string, messageId?: number): Promise<void>;
 export declare function manageSite(request: Request, body?: Record<string, unknown>): Promise<Response>;
+export declare function moderatePresentation(admin: string, body: Record<string, unknown>): Promise<Response>;

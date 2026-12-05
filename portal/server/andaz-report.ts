@@ -45,7 +45,7 @@ const transcript = (passed: PassedCourses) => courses
   .filter(course => Object.hasOwn(passed, course.id))
   .map(({ id, title }) => ({ title, credits: passed[id] }));
 
-export async function andazReport(body: Record<string, unknown>) {
+export async function andazReport(body: Record<string, unknown>, allowEligiblePreview = false) {
   const search = typeof body.search === 'string' ? body.search : '';
   const term = normalize(search);
   const cursor = typeof body.cursor === 'string' ? body.cursor : '';
@@ -64,8 +64,9 @@ export async function andazReport(body: Record<string, unknown>) {
     return reply({ rows, next: '' });
   }
 
-  if (body.format !== 'passed' && body.format !== 'eligible') throw new PortalError(422, 'نوع گزارش معتبر نیست.');
-  const eligible = body.format === 'eligible';
+  const previewEligible = allowEligiblePreview && body.format === 'eligible-preview';
+  if (body.format !== 'passed' && body.format !== 'eligible' && !previewEligible) throw new PortalError(422, 'نوع گزارش معتبر نیست.');
+  const eligible = body.format === 'eligible' || previewEligible;
   const records = [];
   for await (const student of students({ term, cursor: '' })) {
     if (Object.keys(student.passed).length) records.push(student);
@@ -78,6 +79,7 @@ export async function andazReport(body: Record<string, unknown>) {
         return [student.name, items.length, items.map(item => item.title).join('، '), items.reduce((sum, item) => sum + item.credits, 0)];
       }),
   ];
+  if (previewEligible) return reply({ columns:output[0], rows:output.slice(1), cohort:records.length });
   return new Response(csvText(output), { headers: {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': 'attachment; filename="andaz-' + body.format + '.csv"',

@@ -29,15 +29,22 @@ export async function siteAdmin(request: Request) {
 }
 
 export async function readHomeContent(request: Request) {
-  const [[record], admin] = await Promise.all([
-    query<{ body: HomeContent }[]>('portal_home_content', { id: 'eq.1', select: 'body' }), siteAdmin(request),
-  ]);
-  return reply({ content: { ...defaultHomeContent, ...record?.body }, canEdit: Boolean(admin) });
+  const [content, admin] = await Promise.all([loadHomeContent(), siteAdmin(request)]);
+  return reply({ content, canEdit: Boolean(admin) });
+}
+
+export async function loadHomeContent() {
+  const [record] = await query<{ body: HomeContent }[]>('portal_home_content', { id: 'eq.1', select: 'body' });
+  return { ...defaultHomeContent, ...record?.body };
 }
 
 export async function replaceHomeContent(request: Request, submitted: unknown) {
   const admin = await siteAdmin(request);
   if (!admin) return reply({ error: 'دسترسی مدیریت محتوا لازم است.' }, 403);
+  return saveHomeContent(admin, submitted);
+}
+
+export async function saveHomeContent(admin: string, submitted: unknown) {
   await limit('site-content:' + admin, 12);
   if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted)) {
     return reply({ error: 'محتوا معتبر نیست.' }, 422);

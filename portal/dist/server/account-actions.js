@@ -1,5 +1,5 @@
 import { admins, reviewStatusText } from "./account-review.js";
-import { query, rpc, uuidPattern, write } from "./portal-store.js";
+import { PortalError, query, rpc, uuidPattern, write } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 import { jalaliDateLabel } from "../client/utils/jalali.js";
 const profileLabel = "\u0646\u0645\u0627\u06CC\u0647 \u0645\u0646";
@@ -44,6 +44,34 @@ async function accountForChat(chat) {
 async function accountById(id) {
   const [account] = await query("portal_profiles", { id: `eq.${id}`, select: profileFields, limit: "1" });
   return account;
+}
+async function changeAccountAccess(actor, id, action, reason) {
+  const target = await accountById(id);
+  if (!target || target.review_status !== "approved") throw new PortalError(409, "\u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u0627\u0632 \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
+  const protectedChats = [.../* @__PURE__ */ new Set([actor, ...admins()])];
+  if ([target.telegram_id, target.former_telegram_id].some((chat) => chat && protectedChats.includes(chat))) {
+    throw new PortalError(403, "\u062D\u0633\u0627\u0628 \u0645\u062F\u06CC\u0631 \u0627\u0632 \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
+  }
+  if (target.active === (action === "enable")) return { outcome: "unchanged", delivery: "not-applicable" };
+  await write("portal_account_actions", "DELETE", void 0, {
+    actor_chat: `eq.${actor}`,
+    profile_id: `eq.${id}`,
+    operation: `eq.${action}`,
+    expires_at: `lte.${(/* @__PURE__ */ new Date()).toISOString()}`
+  });
+  const [task] = await write("portal_account_actions", "POST", {
+    actor_chat: actor,
+    profile_id: id,
+    operation: action,
+    reason,
+    expires_at: new Date(Date.now() + 6e4).toISOString()
+  }, { select: "id" });
+  if (!task) throw new PortalError(409, "\u062B\u0628\u062A \u062A\u063A\u06CC\u06CC\u0631 \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F.");
+  const outcome = await rpc("portal_decide_account_action", { p_request: task.id, p_accept: true, p_protected: protectedChats });
+  if (outcome !== action) throw new PortalError(409, "\u0648\u0636\u0639\u06CC\u062A \u062D\u0633\u0627\u0628 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u0641\u0647\u0631\u0633\u062A \u0631\u0627 \u062A\u0627\u0632\u0647\u200C\u0633\u0627\u0632\u06CC \u06A9\u0646\u06CC\u062F.");
+  const delivery = target.telegram_id ? await send(target.telegram_id, action === "enable" ? "\u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0641\u0639\u0627\u0644 \u0634\u062F. \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u062F\u0648\u0628\u0627\u0631\u0647 \u0648\u0627\u0631\u062F \u0634\u0648\u06CC\u062F." : `\u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F.
+\u0639\u0644\u062A: ${reason}`).then(() => "sent", () => "failed") : "unlinked";
+  return { outcome, delivery };
 }
 function statusMessage(account) {
   if (!account.active) return account.review_status === "approved" ? "\u062D\u0633\u0627\u0628 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A." : reviewStatusText[account.review_status];
@@ -214,6 +242,7 @@ ${status}`, managementButtons(account)));
 }
 export {
   accountForChat,
+  changeAccountAccess,
   handleAccountCallback,
   handleAccountReason,
   manageAccountRow,

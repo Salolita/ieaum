@@ -1,0 +1,174 @@
+import { controlCenterPresentationRoster } from "../api/erae-tori.js";
+import { attendanceStatus } from "../client/utils/erae-attendance.js";
+import { csvText } from "../client/utils/csv.js";
+import { changeAccountAccess } from "./account-actions.js";
+import { reviewAccountApplication } from "./account-review.js";
+import { andazReport } from "./andaz-report.js";
+import * as data from "./control-center-data.js";
+import { loadHomeContent, saveHomeContent } from "./home-content.js";
+import { readNotesLink, storeNotesLink, validNotesLink } from "./notes-bot.js";
+import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting } from "./portal-store.js";
+import { controlCenterQuizAction } from "./portal-quizzes.js";
+import { ownerTelegram } from "./presence.js";
+import { moderateComment } from "./site-comments.js";
+import { loadContactContent, saveContactContent } from "./site-contacts.js";
+import { moderatePresentation } from "./site-management.js";
+const quizActions = /* @__PURE__ */ new Set([
+  "quiz:list",
+  "quiz:create",
+  "quiz:update",
+  "quiz:publish",
+  "quiz:close",
+  "quiz:reset",
+  "quiz:delete",
+  "quiz:delete-draft",
+  "quiz:results",
+  "quiz:students",
+  "quiz:student-lookup",
+  "quiz:groups",
+  "quiz:group-members",
+  "quiz:group-save"
+]);
+function controlCenterOrigin() {
+  const configured = process.env.CONTROL_CENTER_ORIGIN?.trim();
+  if (!configured) return "https://ieaum.ir";
+  const url = new URL(configured);
+  if (url.origin !== configured || url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
+    throw new PortalError(503, "\u0645\u0628\u062F\u0623 \u062F\u0627\u0634\u0628\u0648\u0631\u062F \u0622\u0645\u0627\u062F\u0647 \u0646\u06CC\u0633\u062A.");
+  }
+  return configured;
+}
+async function controlCenter(request) {
+  try {
+    if (request.method !== "POST" && request.method !== "GET") throw new PortalError(405, "\u0631\u0648\u0634 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+    if (request.method === "POST" && request.headers.get("origin") !== controlCenterOrigin()) {
+      throw new PortalError(403, "\u0645\u0628\u062F\u0623 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+    }
+    if (setting("PORTAL_ENABLED") !== "true") throw new PortalError(503, "\u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+    const profile = await currentProfile(request, true);
+    if (!profile) throw new PortalError(401, "\u0627\u0628\u062A\u062F\u0627 \u0648\u0627\u0631\u062F \u062D\u0633\u0627\u0628 IEAUM \u0634\u0648\u06CC\u062F.");
+    if (!profile.active || profile.telegram_id !== ownerTelegram) {
+      throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u0627\u0644\u06A9 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.", void 0, "control-center-access");
+    }
+    const response = request.method === "GET" ? reply({ authorized: true }) : await perform(profile, await readBody(request, 57e3));
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    return response;
+  } catch (error) {
+    const response = error instanceof PortalError ? reply({ error: error.message, field: error.field, code: error.code }, error.status) : reply({ error: "\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062F\u0627\u0634\u0628\u0648\u0631\u062F \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A. \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F." }, 503);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
+}
+async function perform(profile, body) {
+  const action = field(body, "action");
+  if (quizActions.has(action)) return reply(await controlCenterQuizAction(action, body, profile));
+  switch (action) {
+    case "overview":
+      return reply(await data.overview(body.range));
+    case "home:read":
+      return reply({ content: await loadHomeContent() });
+    case "home:save":
+      return saveHomeContent(profile.id, body.content);
+    case "contacts:read":
+      return reply({ content: await loadContactContent() });
+    case "contacts:save":
+      return saveContactContent(profile.id, body.content);
+    case "comments":
+      return reply(await data.comments(body));
+    case "comment:reply":
+    case "comment:delete":
+      return moderateComment(profile.id, { ...body, action: action.slice(8) });
+    case "accounts":
+      return reply(await data.accountRows(body, false));
+    case "account-reviews":
+      return reply(await data.accountRows(body, true));
+    case "account:enable":
+    case "account:disable": {
+      const id = data.requireId(body);
+      const reason = field(body, "reason").trim();
+      if (id === profile.id || reason.length > 600 || action === "account:disable" && !reason) {
+        throw new PortalError(422, "\u062D\u0633\u0627\u0628 \u0648 \u0639\u0644\u062A \u062A\u063A\u06CC\u06CC\u0631 \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F.");
+      }
+      await limit("control-center-account:" + profile.id, 24);
+      return reply(await changeAccountAccess(ownerTelegram, id, action === "account:enable" ? "enable" : "disable", reason));
+    }
+    case "review:approve":
+    case "review:reject": {
+      const id = data.requireId(body);
+      if (id === profile.id) throw new PortalError(403, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0627\u0644\u06A9 \u0627\u0632 \u0627\u06CC\u0646 \u0635\u0641\u062D\u0647 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
+      await limit("control-center-review:" + profile.id, 30);
+      const result = await reviewAccountApplication(id, action === "review:approve" ? "approve" : "reject");
+      if (!result.decided) throw new PortalError(409, result.status);
+      return reply({ status: result.status, delivery: result.delivery });
+    }
+    case "presentations":
+      return reply(await data.presentations(body));
+    case "presentation:enable":
+    case "presentation:disable":
+    case "presentation:delete":
+      return moderatePresentation(profile.id, { ...body, action: action.slice(13) });
+    case "presentation:participants":
+    case "presentation:attendance":
+    case "presentation:remove": {
+      await limit("erae-moderate-players:" + profile.id, 100);
+      const roster = await controlCenterPresentationRoster(data.requireId(body), action === "presentation:remove" ? body : void 0);
+      if (action !== "presentation:attendance") return reply(roster);
+      const rows = roster.participants.map((row) => [
+        row.studentNumber ?? "",
+        row.name,
+        row.seconds ?? "",
+        attendanceStatus(row.active)
+      ]);
+      return new Response(csvText([["\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC", "\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A"], ...rows]), {
+        headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="erae-tori-attendance.csv"', "Referrer-Policy": "no-referrer" }
+      });
+    }
+    case "departures":
+      return reply(await data.departures(body));
+    case "andaz:report":
+      await limit("site-andaz-report:" + profile.id, 100);
+      return andazReport(body, true);
+    case "talent":
+      return reply(await data.talent(body));
+    case "notes:read": {
+      const url = await readNotesLink();
+      return reply({ configured: Boolean(url), privateInvite: Boolean(url && /t\.me\/(?:\+|joinchat\/)/.test(url)) });
+    }
+    case "notes:save": {
+      const url = body.url === null ? null : validNotesLink(field(body, "url").trim());
+      if (body.url !== null && !url) throw new PortalError(422, "\u0646\u0634\u0627\u0646\u06CC \u0644\u06CC\u0646\u06A9 \u06AF\u0631\u0648\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+      await limit("notes-link:" + ownerTelegram, 15);
+      if (!(await storeNotesLink(url)).length) throw new PortalError(503, "\u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647 \u0622\u0645\u0627\u062F\u0647 \u0646\u06CC\u0633\u062A.");
+      return reply({ configured: Boolean(url), privateInvite: Boolean(url && /t\.me\/(?:\+|joinchat\/)/.test(url)) });
+    }
+    case "menchak":
+      return reply(await data.menchak(body));
+    case "menchak:results":
+      return reply(await data.menchakResults(body));
+    case "menchak:ranking":
+      return reply({ ranking: await rpc("portal_uniludo_leaderboard", {
+        p_profile: profile.id,
+        p_sort: ["points", "wins", "games"].includes(String(body.sort)) ? body.sort : "points"
+      }) });
+    case "telegram":
+      return reply(await data.telegramStatus());
+    case "telegram:channels":
+      return reply(await data.channels(body));
+    case "telegram:announcements":
+      return reply(await data.announcements(body));
+    case "telegram:delivery": {
+      const [delivery] = await rpc("portal_announcement_status", { p_admin: ownerTelegram, p_id: data.requireId(body) });
+      return reply({ delivery: delivery ?? null });
+    }
+    case "health":
+      await limit("control-center-health:" + profile.id, 35);
+      return reply(await data.serviceHealth(body.service));
+    default:
+      throw new PortalError(404, "\u0627\u06CC\u0646 \u0639\u0645\u0644\u06CC\u0627\u062A \u062F\u0631 \u062F\u0627\u0634\u0628\u0648\u0631\u062F \u062A\u0639\u0631\u06CC\u0641 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.");
+  }
+}
+export {
+  controlCenter,
+  controlCenterOrigin
+};

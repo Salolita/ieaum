@@ -46,17 +46,7 @@ export async function manageSite(request: Request, body?: Record<string, unknown
       await limit('site-andaz-report:' + profile.id, 100);
       return andazReport(body);
     }
-    const id = typeof body.id === 'string' ? body.id : '';
-    if (!uuidPattern.test(id) || !['delete', 'disable', 'enable'].includes(String(body.action))) {
-      throw new PortalError(422, 'درخواست مدیریت ارائه معتبر نیست.');
-    }
-    await limit('site-presentations:' + profile.id, 50);
-    const [room] = body.action === 'delete'
-      ? await write<{ id: string }[]>('erae_rooms', 'DELETE', undefined, { id: 'eq.' + id, select: 'id' })
-      : await write<{ id: string }[]>('erae_rooms', 'PATCH', { moderation_disabled: body.action === 'disable' },
-        { ...availableRoom(), id: 'eq.' + id, select: 'id' });
-    if (!room) throw new PortalError(404, 'ارائه دیگر در دسترس نیست.');
-    return reply({ ok: true });
+    return moderatePresentation(profile.id, body);
   }
   const scope = params.get('scope');
   const page = Number(params.get('page') ?? 1);
@@ -77,4 +67,18 @@ export async function manageSite(request: Request, body?: Record<string, unknown
     limit: '26', offset: String((page - 1) * 25), order: 'created_at.desc,id.desc',
   }) as unknown[];
   return reply({ rooms: rooms.slice(0, 25), more: rooms.length > 25 && page < 1000 });
+}
+
+export async function moderatePresentation(admin: string, body: Record<string, unknown>) {
+  const id = typeof body.id === 'string' ? body.id : '';
+  if (!uuidPattern.test(id) || !['delete', 'disable', 'enable'].includes(String(body.action))) {
+    throw new PortalError(422, 'درخواست مدیریت ارائه معتبر نیست.');
+  }
+  await limit('site-presentations:' + admin, 50);
+  const [room] = body.action === 'delete'
+    ? await write<{ id: string }[]>('erae_rooms', 'DELETE', undefined, { id: 'eq.' + id, select: 'id' })
+    : await write<{ id: string }[]>('erae_rooms', 'PATCH', { moderation_disabled: body.action === 'disable' },
+      { ...availableRoom(), id: 'eq.' + id, select: 'id' });
+  if (!room) throw new PortalError(404, 'ارائه دیگر در دسترس نیست.');
+  return reply({ ok: true });
 }

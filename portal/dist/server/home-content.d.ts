@@ -1,3 +1,26 @@
 export declare function siteAdmin(request: Request): Promise<string | undefined>;
 export declare function readHomeContent(request: Request): Promise<Response>;
+export declare function loadHomeContent(): Promise<{
+    services?: import("../home-fields.js").HomeService[];
+    sections?: import("../home-fields.js").HomeSection[];
+    heroLabel: string;
+    heroTitle: string;
+    heroSubtitle: string;
+    heroIntro: string;
+    entryGuide: string;
+    servicesTitle: string;
+    solverTitle: string;
+    solverText: string;
+    botTitle: string;
+    botText: string;
+    panelTitle: string;
+    panelText: string;
+    presentationTitle: string;
+    presentationText: string;
+    aboutTitle: string;
+    aboutText: string;
+    footerText: string;
+    commentsTitle: string;
+}>;
 export declare function replaceHomeContent(request: Request, submitted: unknown): Promise<Response>;
+export declare function saveHomeContent(admin: string, submitted: unknown): Promise<Response>;

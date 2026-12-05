@@ -101,6 +101,30 @@ async function update(room: Room, change: (room: Room) => Partial<Room>) {
   return fail(409, 'وضعیت ارائه تغییر کرد. دوباره تلاش کنید.');
 }
 
+async function presentationRoster(room: Room, data?: Record<string, unknown>) {
+  if (!data) return roster(room);
+  const participantId = field(data, 'participantId');
+  if (!/^[a-f0-9]{64}$/.test(participantId) || typeof data.runId !== 'string') return fail(422, 'شرکت‌کننده معتبر نیست.');
+  const saved = await update(room, (next) => {
+    assertRun(next, room, data.runId);
+    const entry = Object.entries(next.body.players).find(([key]) => digest(key) === participantId);
+    if (!entry) return fail(404, 'این شرکت‌کننده دیگر در فهرست نیست.');
+    const [key, participant] = entry;
+    const removed = next.body.removedPlayers ?? [];
+    if (removed.length >= 150) return fail(409, 'سقف حذف شرکت‌کنندگان در این اجرا تکمیل شده است.');
+    next.body.removedPlayers = [...removed, participant.studentKey ?? key];
+    delete next.body.players[key];
+    return { body: next.body };
+  });
+  return roster(saved);
+}
+
+export async function controlCenterPresentationRoster(id: string, data?: Record<string, unknown>) {
+  if (!uuidPattern.test(id)) return fail(404, 'ارائه پیدا نشد.');
+  const room = await load({ id: 'eq.' + id });
+  return presentationRoster(room, data);
+}
+
 async function image(roomId: string, page: number) {
   const [record] = await query<{ jpeg: string }[]>('erae_images', { room_id: `eq.${roomId}`, page: `eq.${page}`, select: 'jpeg' });
   if (!record?.jpeg.startsWith('\\x')) return fail(404, 'تصویر آماده نیست.');
@@ -288,22 +312,7 @@ export default {
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room = await load({ id: `eq.${roomId}` });
         if (!ownerAccount(profile) && (!get || room.owner_id !== profile.id)) return fail(403, 'دسترسی به فهرست شرکت‌کنندگان مجاز نیست.');
-        if (get) return reply(await roster(room));
-        const data = await readBody(request, 2000);
-        const participantId = field(data, 'participantId');
-        if (!/^[a-f0-9]{64}$/.test(participantId) || typeof data.runId !== 'string') return fail(422, 'شرکت‌کننده معتبر نیست.');
-        const saved = await update(room, (next) => {
-          assertRun(next, room, data.runId);
-          const entry = Object.entries(next.body.players).find(([key]) => digest(key) === participantId);
-          if (!entry) return fail(404, 'این شرکت‌کننده دیگر در فهرست نیست.');
-          const [key, participant] = entry;
-          const removed = next.body.removedPlayers ?? [];
-          if (removed.length >= 150) return fail(409, 'سقف حذف شرکت‌کنندگان در این اجرا تکمیل شده است.');
-          next.body.removedPlayers = [...removed, participant.studentKey ?? key];
-          delete next.body.players[key];
-          return { body: next.body };
-        });
-        return reply(await roster(saved));
+        return reply(await presentationRoster(room, get ? undefined : await readBody(request, 2000)));
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });
       if (!get && action === 'delete') return reply({ ok: Boolean((await deletePresentation(profile.id, roomId)).length) });

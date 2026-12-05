@@ -83,7 +83,7 @@ function cookieValue(request) {
   const cookie = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-ieaum=([A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
   return cookie ?? null;
 }
-async function currentProfile(request) {
+async function currentProfile(request, includeInactive = false) {
   const cookie = cookieValue(request);
   if (!cookie) return null;
   const [session] = await query("portal_sessions", {
@@ -95,7 +95,7 @@ async function currentProfile(request) {
   if (!session) return null;
   const [profile] = await query("portal_profiles", {
     id: `eq.${session.profile_id}`,
-    active: "eq.true",
+    ...includeInactive ? {} : { active: "eq.true" },
     select: "id,username,role,first_name,last_name,active,course_name,telegram_id",
     limit: "1"
   });

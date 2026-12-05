@@ -114,6 +114,28 @@ async function update(room, change) {
   }
   return fail(409, "\u0648\u0636\u0639\u06CC\u062A \u0627\u0631\u0627\u0626\u0647 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F. \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F.");
 }
+async function presentationRoster(room, data) {
+  if (!data) return roster(room);
+  const participantId = field(data, "participantId");
+  if (!/^[a-f0-9]{64}$/.test(participantId) || typeof data.runId !== "string") return fail(422, "\u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  const saved = await update(room, (next) => {
+    assertRun(next, room, data.runId);
+    const entry = Object.entries(next.body.players).find(([key2]) => digest(key2) === participantId);
+    if (!entry) return fail(404, "\u0627\u06CC\u0646 \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u0647 \u062F\u06CC\u06AF\u0631 \u062F\u0631 \u0641\u0647\u0631\u0633\u062A \u0646\u06CC\u0633\u062A.");
+    const [key, participant] = entry;
+    const removed = next.body.removedPlayers ?? [];
+    if (removed.length >= 150) return fail(409, "\u0633\u0642\u0641 \u062D\u0630\u0641 \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u062F\u0631 \u0627\u06CC\u0646 \u0627\u062C\u0631\u0627 \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
+    next.body.removedPlayers = [...removed, participant.studentKey ?? key];
+    delete next.body.players[key];
+    return { body: next.body };
+  });
+  return roster(saved);
+}
+async function controlCenterPresentationRoster(id, data) {
+  if (!uuidPattern.test(id)) return fail(404, "\u0627\u0631\u0627\u0626\u0647 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
+  const room = await load({ id: "eq." + id });
+  return presentationRoster(room, data);
+}
 async function image(roomId, page) {
   const [record] = await query("erae_images", { room_id: `eq.${roomId}`, page: `eq.${page}`, select: "jpeg" });
   if (!record?.jpeg.startsWith("\\x")) return fail(404, "\u062A\u0635\u0648\u06CC\u0631 \u0622\u0645\u0627\u062F\u0647 \u0646\u06CC\u0633\u062A.");
@@ -315,22 +337,7 @@ var erae_tori_default = {
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room2 = await load({ id: `eq.${roomId}` });
         if (!ownerAccount(profile) && (!get || room2.owner_id !== profile.id)) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0641\u0647\u0631\u0633\u062A \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
-        if (get) return reply(await roster(room2));
-        const data = await readBody(request, 2e3);
-        const participantId = field(data, "participantId");
-        if (!/^[a-f0-9]{64}$/.test(participantId) || typeof data.runId !== "string") return fail(422, "\u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-        const saved = await update(room2, (next) => {
-          assertRun(next, room2, data.runId);
-          const entry = Object.entries(next.body.players).find(([key3]) => digest(key3) === participantId);
-          if (!entry) return fail(404, "\u0627\u06CC\u0646 \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u0647 \u062F\u06CC\u06AF\u0631 \u062F\u0631 \u0641\u0647\u0631\u0633\u062A \u0646\u06CC\u0633\u062A.");
-          const [key2, participant] = entry;
-          const removed = next.body.removedPlayers ?? [];
-          if (removed.length >= 150) return fail(409, "\u0633\u0642\u0641 \u062D\u0630\u0641 \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u062F\u0631 \u0627\u06CC\u0646 \u0627\u062C\u0631\u0627 \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
-          next.body.removedPlayers = [...removed, participant.studentKey ?? key2];
-          delete next.body.players[key2];
-          return { body: next.body };
-        });
-        return reply(await roster(saved));
+        return reply(await presentationRoster(room2, get ? void 0 : await readBody(request, 2e3)));
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });
       if (!get && action === "delete") return reply({ ok: Boolean((await deletePresentation(profile.id, roomId)).length) });
@@ -462,5 +469,6 @@ var erae_tori_default = {
   }
 };
 export {
+  controlCenterPresentationRoster,
   erae_tori_default as default
 };

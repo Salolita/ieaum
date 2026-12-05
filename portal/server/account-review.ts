@@ -157,6 +157,17 @@ export async function decideReview(callback: ReviewCallback) {
     await answer('اجازهٔ انجام این کار را ندارید.');
     return;
   }
+  const { account, status } = await reviewAccountApplication(id, decision, delegated);
+  await Promise.allSettled([
+    answer(status),
+    telegram('editMessageText', {
+      chat_id: chat.id, message_id: callback.message?.message_id,
+      text: account ? `${reviewText(account)}\n\n${status}` : status, reply_markup: { inline_keyboard: [] },
+    }),
+  ]);
+}
+
+export async function reviewAccountApplication(id: string, decision: 'approve' | 'reject', delegated = false) {
   const approved = decision === 'approve';
   const [account] = approved ? await write<AccountRequest[]>('portal_profiles', 'PATCH', {
     active: true, review_status: 'approved',
@@ -171,6 +182,7 @@ export async function decideReview(callback: ReviewCallback) {
   let status = decided
     ? approved ? 'حساب تأیید شد.' : 'درخواست لغو و اطلاعات ثبت‌نام حذف شد.'
     : 'این درخواست قبلاً بررسی شده یا قابل تغییر نیست.';
+  let delivery: 'sent' | 'failed' | 'unlinked' | 'not-applicable' = decided ? 'unlinked' : 'not-applicable';
   if (recipient) {
     try {
       await telegram('sendMessage', {
@@ -178,17 +190,13 @@ export async function decideReview(callback: ReviewCallback) {
           : 'درخواست حساب شما لغو و اطلاعات ثبت‌نام حذف شد. برای ثبت درخواست جدید از گزینهٔ ساخت حساب استفاده کنید.',
         ...(approved ? { reply_markup: panelButton() } : {}),
       });
+      delivery = 'sent';
     } catch {
+      delivery = 'failed';
       status += ' ارسال پیام تلگرام ناموفق بود.';
     }
   } else if (decided) {
     status += ' حساب به تلگرام متصل نیست.';
   }
-  await Promise.allSettled([
-    answer(status),
-    telegram('editMessageText', {
-      chat_id: chat.id, message_id: callback.message?.message_id,
-      text: account ? `${reviewText(account)}\n\n${status}` : status, reply_markup: { inline_keyboard: [] },
-    }),
-  ]);
+  return { account, status, decided, delivery };
 }

@@ -101,6 +101,14 @@ export const quizManager = (profile: Profile | null) =>
 export async function quizAction(action: string, body: Record<string, unknown>, profile: Profile) {
   const manager = body.management === true && quizManager(profile);
   if (body.management === true && !manager) throw new PortalError(403, 'دسترسی مدیر IEAUM لازم است.');
+  return handleQuizAction(action, body, profile, manager);
+}
+
+export function controlCenterQuizAction(action: string, body: Record<string, unknown>, profile: Profile) {
+  return handleQuizAction(action, body, profile, true);
+}
+
+async function handleQuizAction(action: string, body: Record<string, unknown>, profile: Profile, manager: boolean) {
   const teacher = profile.role === 'teacher' || manager;
   const own: Record<string, string> = manager ? {} : { owner_id: `eq.${profile.id}` };
   const visible = { published: 'eq.true', audience: `cs.{"${profile.username}"}` };

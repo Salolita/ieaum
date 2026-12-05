@@ -30,7 +30,7 @@ async function* students({ term, cursor }) {
   }
 }
 const transcript = (passed) => courses.filter((course) => Object.hasOwn(passed, course.id)).map(({ id, title }) => ({ title, credits: passed[id] }));
-async function andazReport(body) {
+async function andazReport(body, allowEligiblePreview = false) {
   const search = typeof body.search === "string" ? body.search : "";
   const term = normalize(search);
   const cursor = typeof body.cursor === "string" ? body.cursor : "";
@@ -47,8 +47,9 @@ async function andazReport(body) {
     }
     return reply({ rows, next: "" });
   }
-  if (body.format !== "passed" && body.format !== "eligible") throw new PortalError(422, "\u0646\u0648\u0639 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-  const eligible = body.format === "eligible";
+  const previewEligible = allowEligiblePreview && body.format === "eligible-preview";
+  if (body.format !== "passed" && body.format !== "eligible" && !previewEligible) throw new PortalError(422, "\u0646\u0648\u0639 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  const eligible = body.format === "eligible" || previewEligible;
   const records = [];
   for await (const student of students({ term, cursor: "" })) {
     if (Object.keys(student.passed).length) records.push(student);
@@ -60,6 +61,7 @@ async function andazReport(body) {
       return [student.name, items.length, items.map((item) => item.title).join("\u060C "), items.reduce((sum, item) => sum + item.credits, 0)];
     })
   ];
+  if (previewEligible) return reply({ columns: output[0], rows: output.slice(1), cohort: records.length });
   return new Response(csvText(output), { headers: {
     "Content-Type": "text/csv; charset=utf-8",
     "Content-Disposition": 'attachment; filename="andaz-' + body.format + '.csv"',

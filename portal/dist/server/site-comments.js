@@ -105,29 +105,33 @@ async function changeSiteComments(request, body) {
     const visibility = field(body, "visibility");
     if (visibility !== "public" && visibility !== "private") throw new PortalError(422, "\u0634\u06CC\u0648\u0647\u0654 \u0627\u0631\u0633\u0627\u0644 \u0646\u0638\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F.");
     const text = message(body.message);
-    const id2 = field(body, "id");
-    if (body.id !== void 0 && !uuidPattern.test(id2)) throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647\u0654 \u0646\u0638\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+    const id = field(body, "id");
+    if (body.id !== void 0 && !uuidPattern.test(id)) throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647\u0654 \u0646\u0638\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     await limit("site-comment:" + profile.id, 5);
     const values = { author_id: profile.id, author_name: (profile.first_name + " " + profile.last_name).trim() || profile.username, visibility, message: text };
-    const [created] = id2 ? await supabase(
+    const [created] = id ? await supabase(
       "/rest/v1/portal_site_comments?" + new URLSearchParams({ on_conflict: "id", select: fields }),
       "POST",
-      { ...values, id: id2 },
+      { ...values, id },
       false,
       void 0,
       "resolution=ignore-duplicates"
     ) : await write("portal_site_comments", "POST", values, { select: fields });
-    const comment2 = created ?? (id2 ? await receipt(profile, id2) : void 0);
-    if (!comment2 || comment2.visibility !== visibility || comment2.message !== text) {
+    const comment = created ?? (id ? await receipt(profile, id) : void 0);
+    if (!comment || comment.visibility !== visibility || comment.message !== text) {
       throw new PortalError(409, "\u0627\u06CC\u0646 \u0634\u0646\u0627\u0633\u0647 \u0628\u0631\u0627\u06CC \u0646\u0638\u0631 \u062F\u06CC\u06AF\u0631\u06CC \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0634\u062F\u0647 \u0627\u0633\u062A.");
     }
-    return reply({ ok: true, comment: comment2 }, created ? 201 : 200);
+    return reply({ ok: true, comment }, created ? 201 : 200);
   }
   if (!owner(profile)) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u0638\u0631\u0627\u062A \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
+  return moderateComment(profile.id, body);
+}
+async function moderateComment(admin, body) {
+  const action = field(body, "action");
   const id = field(body, "id");
   if (!uuidPattern.test(id)) throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647\u0654 \u0646\u0638\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   if (action !== "delete" && action !== "reply") throw new PortalError(400, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-  await limit("site-comment-manage:" + profile.id, 60);
+  await limit("site-comment-manage:" + admin, 60);
   if (action === "delete") {
     const [removed] = await write("portal_site_comments", "DELETE", void 0, { id: "eq." + id, select: "id" });
     if (!removed) throw new PortalError(404, "\u0627\u06CC\u0646 \u0646\u0638\u0631 \u062F\u06CC\u06AF\u0631 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
@@ -139,5 +143,6 @@ async function changeSiteComments(request, body) {
 }
 export {
   changeSiteComments,
+  moderateComment,
   readSiteComments
 };

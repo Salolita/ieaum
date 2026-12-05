@@ -83,6 +83,12 @@ const quizManager = (profile) => Boolean(profile && (ownerAccount(profile) || pr
 async function quizAction(action, body, profile) {
   const manager = body.management === true && quizManager(profile);
   if (body.management === true && !manager) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
+  return handleQuizAction(action, body, profile, manager);
+}
+function controlCenterQuizAction(action, body, profile) {
+  return handleQuizAction(action, body, profile, true);
+}
+async function handleQuizAction(action, body, profile, manager) {
   const teacher = profile.role === "teacher" || manager;
   const own = manager ? {} : { owner_id: `eq.${profile.id}` };
   const visible = { published: "eq.true", audience: `cs.{"${profile.username}"}` };
@@ -295,6 +301,7 @@ async function quizAction(action, body, profile) {
   throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0627\u06CC\u0646 \u0639\u0645\u0644\u06CC\u0627\u062A \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
 }
 export {
+  controlCenterQuizAction,
   quizAction,
   quizManager
 };

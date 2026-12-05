@@ -116,10 +116,15 @@ export async function changeSiteComments(request: Request, body: Record<string, 
     return reply({ ok: true, comment }, created ? 201 : 200);
   }
   if (!owner(profile)) throw new PortalError(403, 'دسترسی مدیریت نظرات لازم است.');
+  return moderateComment(profile.id, body);
+}
+
+export async function moderateComment(admin: string, body: Record<string, unknown>) {
+  const action = field(body, 'action');
   const id = field(body, 'id');
   if (!uuidPattern.test(id)) throw new PortalError(422, 'شناسهٔ نظر معتبر نیست.');
   if (action !== 'delete' && action !== 'reply') throw new PortalError(400, 'درخواست معتبر نیست.');
-  await limit('site-comment-manage:' + profile.id, 60);
+  await limit('site-comment-manage:' + admin, 60);
   if (action === 'delete') {
     const [removed] = await write<{ id: string }[]>('portal_site_comments', 'DELETE', undefined, { id: 'eq.' + id, select: 'id' });
     if (!removed) throw new PortalError(404, 'این نظر دیگر در دسترس نیست.');
