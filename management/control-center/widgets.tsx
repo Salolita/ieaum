@@ -1,0 +1,87 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { ControlCell, ControlPage, ControlRow } from '../../portal/control-center';
+import { api, errorMessage } from './api';
+
+export const numbers = new Intl.NumberFormat('fa-IR');
+export const times = new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',dateStyle:'medium',timeStyle:'short'});
+export type Query = Record<string, unknown> & {action:string};
+export const rangeOptions = [['today','امروز'],['7d','۷ روز اخیر'],['30d','۳۰ روز اخیر'],['90d','۹۰ روز اخیر']] as const;
+export const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+
+export function useData<T>(payload: Query, revision = 0) {
+  const key = JSON.stringify(payload);
+  const [snapshot,setSnapshot] = useState<{key:string; revision:number; value?:T; error?:string}>();
+  const [retry,setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<T>(JSON.parse(key),controller.signal).then(
+      value=>{if(!controller.signal.aborted)setSnapshot({key, revision, value});},
+      failure=>{if(!controller.signal.aborted)setSnapshot({key, revision, error:errorMessage(failure)});},
+    );
+    return () => controller.abort();
+  },[key,revision,retry]);
+  const current = snapshot?.key===key && snapshot.revision===revision ? snapshot : undefined;
+  return {value:current?.value,error:current?.error,retry:()=>{setSnapshot(undefined);setRetry(count=>count+1);}};
+}
+
+export function LoadState({error,retry}: {error?:string;retry?:()=>void}) {
+  return <div className="cc-card cc-state" role="status">{error??'در حال دریافت اطلاعات…'}
+    {error && retry && <button className="cc-button" type="button" onClick={retry}>تلاش دوباره</button>}</div>;
+}
+
+export const displayCell = (value:ControlCell) =>
+  value===null ? 'ثبت نشده' : typeof value==='number' ? numbers.format(value) : typeof value==='boolean' ? value?'بله':'خیر' : value;
+
+export function Rows({columns,rows,actions}: {columns:readonly string[];rows:ControlRow[];actions?:(row:ControlRow)=>ReactNode}) {
+  if (!rows.length) return <div className="cc-card cc-state" role="status">رکوردی برای نمایش پیدا نشد.</div>;
+  return <div className="cc-card cc-table-wrap" tabIndex={0} role="region" aria-label="جدول نتایج">
+    <table><thead><tr>{columns.map(column=><th key={column} scope="col">{column}</th>)}{actions&&<th scope="col">عملیات</th>}</tr></thead>
+      <tbody>{rows.map(row=><tr key={row.id}>{row.cells.map((cell,index)=><td key={index}><bdi>{displayCell(cell)}</bdi></td>)}
+        {actions&&<td><div className="cc-actions">{actions(row)}</div></td>}</tr>)}</tbody></table>
+  </div>;
+}
+
+export type Filter = {key:string;label:string;options?:readonly (readonly [string,string])[];type?:'search'|'date'};
+export function PagedTable({action,columns,filters=[],initial={},fixed={},revision=0,actions}: {
+  action:string;columns:readonly string[];filters?:Filter[];initial?:Record<string,string>;fixed?:Record<string,unknown>;revision?:number;
+  actions?:(row:ControlRow)=>ReactNode;
+}) {
+  const [form,setForm] = useState(initial);
+  const [applied,setApplied] = useState(initial);
+  const [page,setPage] = useState(1);
+  const request = useData<ControlPage>({action,...fixed,...applied,page},revision);
+  return <div className="cc-stack">
+    {filters.length>0&&<form className="cc-card cc-filters" onSubmit={event=>{event.preventDefault();setPage(1);setApplied(form);}}>
+      {filters.map(filter=><label key={filter.key}>{filter.label}{filter.options
+        ?<select value={form[filter.key]??''} onChange={event=>setForm({...form,[filter.key]:event.target.value})}>
+          <option value="">همه</option>{filter.options.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+        :<input type={filter.type??'search'} value={form[filter.key]??''} maxLength={100} onChange={event=>setForm({...form,[filter.key]:event.target.value})}/>}</label>)}
+      <button className="cc-button" type="submit">اعمال فیلتر</button>
+    </form>}
+    {request.value ? <Rows columns={columns} rows={request.value.rows} actions={actions}/> : <LoadState error={request.error} retry={request.retry}/>}
+    <div className="cc-actions">
+      <button className="cc-button" disabled={page<=1} onClick={()=>setPage(value=>value-1)}>صفحهٔ قبل</button>
+      <span>صفحهٔ {numbers.format(page)}</span>
+      <button className="cc-button" disabled={!request.value?.more} onClick={()=>setPage(value=>value+1)}>صفحهٔ بعد</button>
+    </div>
+  </div>;
+}
+
+export function ActionBox({title,children,onCancel,onConfirm,danger=false,label='تأیید'}: {
+  title:string;children?:ReactNode;onCancel:()=>void;onConfirm:()=>Promise<void>;danger?:boolean;label?:string;
+}) {
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  return <form className="cc-card cc-stack" aria-label={title} onSubmit={async event=>{
+    event.preventDefault();
+    if(busy)return;
+    setBusy(true);setError('');
+    try {await onConfirm();} catch(failure){setError(errorMessage(failure));} finally{setBusy(false);}
+  }}>
+    <h2>{title}</h2>{children}{error&&<p role="alert" className="cc-error">{error}</p>}
+    <div className="cc-actions"><button className={'cc-button '+(danger?'cc-danger':'cc-primary')} type="submit" disabled={busy}>{busy?'در حال ثبت…':label}</button>
+      <button className="cc-button" type="button" onClick={onCancel} disabled={busy}>انصراف</button></div>
+  </form>;
+}
+
+export function Notice({children}: {children:ReactNode}) { return <p className="cc-notice" role="status">{children}</p>; }

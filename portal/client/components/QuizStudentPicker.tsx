@@ -6,8 +6,8 @@ export const quizInput = 'w-full rounded-lg border border-slate-300 px-3 py-2';
 export const quizButton = 'rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sky-950 disabled:opacity-50';
 export const studentNames = (value: string) => value.split(/[\s,،]+/).filter(Boolean);
 
-export function QuizStudentPicker({selected, onChange, management}: {
-  selected: string[]; onChange: (names: string[]) => void; management: boolean;
+export function QuizStudentPicker({selected, onChange, management, request = portal}: {
+  selected: string[]; onChange: (names: string[]) => void; management: boolean; request?: typeof portal;
 }) {
   const [search, setSearch] = useState('');
   const [applied, setApplied] = useState('');
@@ -18,7 +18,7 @@ export function QuizStudentPicker({selected, onChange, management}: {
   async function load(offset: number, term: string) {
     setBusy(true); setError('');
     try {
-      const data = await portal<{ students: QuizStudent[]; more: boolean }>({action:'quiz:students', management, search:term, offset});
+      const data = await request<{ students: QuizStudent[]; more: boolean }>({action:'quiz:students', management, search:term, offset});
       setDirectory(previous => offset ? [...(previous ?? []), ...data.students] : data.students);
       setMore(data.more); setApplied(term);
     } catch (failure) { setError((failure as Error).message); }

@@ -16,8 +16,10 @@ interface Result { score: number; submitted_at: string; portal_profiles: { first
 type Group = {id: string; name: string};
 type GroupDraft = {id?: string; name: string; names: string[]};
 
-export function QuizPanel({ role, management = false }: { role: 'student' | 'teacher'; management?: boolean }) {
-  const portal = <T,>(data: Record<string, unknown>) => accountRequest<T>(management ? { ...data, management: true } : data);
+export function QuizPanel({ role, management = false, request = accountRequest }: {
+  role: 'student' | 'teacher'; management?: boolean; request?: typeof accountRequest;
+}) {
+  const portal = <T,>(data: Record<string, unknown>) => request<T>(management ? { ...data, management: true } : data);
   const selectedQuiz = useRef<string | undefined>(undefined);
   const linkedQuiz = role === 'student' ? new URLSearchParams(location.search).get('quiz') : null;
   const focusedLink = useRef(false);
@@ -183,7 +185,7 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
       }}>
         <label className="quiz-field">نام گروه<input className={input} required maxLength={80} value={groupDraft.name}
           onChange={event => setGroupDraft({...groupDraft,name:event.target.value})}/></label>
-        <QuizStudentPicker selected={groupDraft.names} onChange={names => setGroupDraft({...groupDraft,names})} management={management}/>
+        <QuizStudentPicker selected={groupDraft.names} onChange={names => setGroupDraft({...groupDraft,names})} management={management} request={request}/>
         <div className="flex flex-wrap gap-2">
           <button className={button} disabled={busy || !groupDraft.names.length}>ذخیرهٔ گروه</button>
           <button className={button} type="button" onClick={() => setGroupDraft(undefined)}>انصراف</button>
@@ -248,7 +250,7 @@ export function QuizPanel({ role, management = false }: { role: 'student' | 'tea
             setAudience(merged.join(', '));
           })}>افزودن اعضای گروه</button>
         </div>}
-        {editorOpen && <QuizStudentPicker selected={selected} onChange={names => setAudience(names.join(', '))} management={management}/>}
+        {editorOpen && <QuizStudentPicker selected={selected} onChange={names => setAudience(names.join(', '))} management={management} request={request}/>}
         {Array.from({ length: count }, (_, index) => <fieldset className="space-y-2 rounded-lg bg-slate-50 p-3" key={index}>
           <legend>مرحلهٔ {index + 1}</legend>
           <label className="quiz-field">متن مرحله<textarea name={`prompt-${index}`} className={input} maxLength={1000} required defaultValue={template[index]?.prompt} /></label>
