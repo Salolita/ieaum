@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "release/control-center-platform-20261206": false } },
   "redirects": [{ "source": "/erae-tori", "destination": "/erae-tori/", "permanent": false }],
   "rewrites": [
     { "source": "/api/account", "destination": "https://numeralab.ieaum.ir/api/erae-session" },
