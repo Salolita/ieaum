@@ -2,7 +2,7 @@ import { type ControlMetric, type ControlPage, type ControlRange, type ControlRo
 import { availableRoom } from './erae-owner.js';
 import { currentWeek } from './bot-services.js';
 import { liveCodeUrl } from '../live-code.js';
-import { ownerTelegram, presenceDay } from './presence.js';
+import { managementOwner, presenceDay } from './presence.js';
 import { digest, PortalError, query, setting, studentNumber, uuidPattern } from './portal-store.js';
 
 type Filters = Record<string, string>;
@@ -74,6 +74,7 @@ type ProfileRow = { id:string; username:string; first_name:string; last_name:str
   active:boolean; role:keyof typeof roles; review_status:string; telegram_id:string | null; requested_at:string };
 
 export async function accountRows(input: Input, pending: boolean) {
+  const ownerTelegram = managementOwner().telegram;
   return pageRows<ProfileRow>('portal_profiles', {
     select:'id,username,first_name,last_name,student_number,active,role,review_status,telegram_id,requested_at',
     order:'requested_at.desc,id.desc', ...search(input,['username','first_name','last_name','student_number']),
@@ -211,7 +212,7 @@ export async function telegramStatus() {
 
 export async function announcements(input: Input) {
   const rows = await pageRows<{id:string;state:string;expires_at:string}>('portal_announcements',{
-    admin_telegram_id:'eq.'+ownerTelegram,select:'id,state,expires_at',order:'expires_at.desc,id.desc',
+    admin_telegram_id:'eq.'+managementOwner().telegram,select:'id,state,expires_at',order:'expires_at.desc,id.desc',
     ...choice(input,'state',['draft','sending','sent','cancelled']),
   }, input, row => ({ id:row.id,cells:[label(row.state),localStamp(row.expires_at)],actions:['delivery'] }));
   return rows;

@@ -1,7 +1,19 @@
 import { digest, MissingRelationError, query, supabase } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 const ownerTelegram = "1484056418";
-const ownerAccount = (profile) => profile?.telegram_id === ownerTelegram && profile.username === "saleh_2007k";
+function managementOwner() {
+  const name = process.env.CONTROL_CENTER_PREVIEW_OWNER?.trim();
+  const expectedDatabase = process.env.CONTROL_CENTER_PREVIEW_DATABASE?.trim();
+  if (process.env.VERCEL_ENV === "preview" && name && expectedDatabase && process.env.SUPABASE_URL?.trim() === expectedDatabase) {
+    const match = /^([1-9][0-9]{0,15}):([a-z0-9_]{5,32})$/.exec(name);
+    if (match) return { telegram: match[1], username: match[2] };
+  }
+  return { telegram: ownerTelegram, username: "saleh_2007k" };
+}
+const ownerAccount = (profile) => {
+  const owner = managementOwner();
+  return profile?.telegram_id === owner.telegram && profile.username === owner.username;
+};
 const serviceNames = {
   presentation: "\u0627\u0631\u0627\u0626\u0647\u200C\u0637\u0648\u0631\u06CC",
   quiz: "\u0622\u0632\u0645\u0648\u0646",
@@ -54,6 +66,7 @@ async function recordDeparture(service, session, person, name, title) {
   }
 }
 export {
+  managementOwner,
   ownerAccount,
   ownerTelegram,
   presenceDay,

@@ -1,4 +1,8 @@
 export declare const ownerTelegram = "1484056418";
+export declare function managementOwner(): {
+    telegram: string;
+    username: string;
+};
 export declare const ownerAccount: (profile: {
     telegram_id?: string | null;
     username: string;

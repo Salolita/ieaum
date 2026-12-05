@@ -9,7 +9,7 @@ import { loadHomeContent, saveHomeContent } from "./home-content.js";
 import { readNotesLink, storeNotesLink, validNotesLink } from "./notes-bot.js";
 import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting } from "./portal-store.js";
 import { controlCenterQuizAction } from "./portal-quizzes.js";
-import { ownerTelegram } from "./presence.js";
+import { managementOwner } from "./presence.js";
 import { moderateComment } from "./site-comments.js";
 import { loadContactContent, saveContactContent } from "./site-contacts.js";
 import { moderatePresentation } from "./site-management.js";
@@ -47,7 +47,7 @@ async function controlCenter(request) {
     if (setting("PORTAL_ENABLED") !== "true") throw new PortalError(503, "\u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
     const profile = await currentProfile(request, true);
     if (!profile) throw new PortalError(401, "\u0627\u0628\u062A\u062F\u0627 \u0648\u0627\u0631\u062F \u062D\u0633\u0627\u0628 IEAUM \u0634\u0648\u06CC\u062F.");
-    if (!profile.active || profile.telegram_id !== ownerTelegram) {
+    if (!profile.active || profile.telegram_id !== managementOwner().telegram) {
       throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u0627\u0644\u06A9 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.", void 0, "control-center-access");
     }
     const response = request.method === "GET" ? reply({ authorized: true }) : await perform(profile, await readBody(request, 57e3));
@@ -61,6 +61,7 @@ async function controlCenter(request) {
   }
 }
 async function perform(profile, body) {
+  const ownerTelegram = managementOwner().telegram;
   const action = field(body, "action");
   if (quizActions.has(action)) return reply(await controlCenterQuizAction(action, body, profile));
   switch (action) {

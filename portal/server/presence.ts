@@ -2,8 +2,20 @@ import { digest, MissingRelationError, query, supabase } from './portal-store.js
 import { telegram } from './telegram-delivery.js';
 
 export const ownerTelegram = '1484056418';
-export const ownerAccount = (profile: { telegram_id?: string | null; username: string } | null) =>
-  profile?.telegram_id === ownerTelegram && profile.username === 'saleh_2007k';
+export function managementOwner() {
+  const name = process.env.CONTROL_CENTER_PREVIEW_OWNER?.trim();
+  const expectedDatabase = process.env.CONTROL_CENTER_PREVIEW_DATABASE?.trim();
+  if (process.env.VERCEL_ENV === 'preview' && name && expectedDatabase &&
+      process.env.SUPABASE_URL?.trim() === expectedDatabase) {
+    const match = /^([1-9][0-9]{0,15}):([a-z0-9_]{5,32})$/.exec(name);
+    if (match) return { telegram:match[1],username:match[2] };
+  }
+  return { telegram:ownerTelegram,username:'saleh_2007k' };
+}
+export const ownerAccount = (profile: { telegram_id?: string | null; username: string } | null) => {
+  const owner = managementOwner();
+  return profile?.telegram_id === owner.telegram && profile.username === owner.username;
+};
 
 export type DepartureService = 'presentation' | 'quiz' | 'livecode';
 export const serviceNames: Record<DepartureService, string> = {

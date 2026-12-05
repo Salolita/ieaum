@@ -9,7 +9,7 @@ import { loadHomeContent, saveHomeContent } from './home-content.js';
 import { readNotesLink, storeNotesLink, validNotesLink } from './notes-bot.js';
 import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, type Profile } from './portal-store.js';
 import { controlCenterQuizAction } from './portal-quizzes.js';
-import { ownerTelegram } from './presence.js';
+import { managementOwner } from './presence.js';
 import { moderateComment } from './site-comments.js';
 import { loadContactContent, saveContactContent } from './site-contacts.js';
 import { moderatePresentation } from './site-management.js';
@@ -39,7 +39,7 @@ export async function controlCenter(request: Request): Promise<Response> {
     if (setting('PORTAL_ENABLED') !== 'true') throw new PortalError(503,'سامانهٔ حساب‌ها در دسترس نیست.');
     const profile = await currentProfile(request, true);
     if (!profile) throw new PortalError(401, 'ابتدا وارد حساب IEAUM شوید.');
-    if (!profile.active || profile.telegram_id !== ownerTelegram) {
+    if (!profile.active || profile.telegram_id !== managementOwner().telegram) {
       throw new PortalError(403, 'دسترسی مالک IEAUM لازم است.', undefined, 'control-center-access');
     }
     const response = request.method === 'GET'
@@ -57,6 +57,7 @@ export async function controlCenter(request: Request): Promise<Response> {
 }
 
 async function perform(profile: Profile, body: Record<string, unknown>): Promise<Response> {
+  const ownerTelegram = managementOwner().telegram;
   const action = field(body,'action');
   if (quizActions.has(action)) return reply(await controlCenterQuizAction(action,body,profile));
   switch (action) {

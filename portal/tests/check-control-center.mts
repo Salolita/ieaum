@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import api from '../api/erae-session.ts';
+import { managementOwner, ownerAccount, ownerTelegram } from '../server/presence.ts';
 import { fixtureSessions, controlCenterFixture, fixtureIds } from './fixtures/control-center.mts';
 
 const fixture = controlCenterFixture();
@@ -75,6 +76,27 @@ try {
   assert.ok(fixture.requests.some(item=>item.table==='portal_reject_account_request'));
   console.log('Control Center: owner-only access, same-origin checks, filters, source reads, safe CSVs and isolated writes passed.');
 } finally {fixture.restore();}
+
+const priorEnvironment = { ...process.env };
+const testOwner = { username:'cc_preview_manager',telegram_id:'9000000000000001' };
+try {
+  const database = 'https://dashboard-test.example';
+  Object.assign(process.env, {
+    CONTROL_CENTER_PREVIEW_OWNER:testOwner.telegram_id + ':' + testOwner.username,
+    CONTROL_CENTER_PREVIEW_DATABASE:database, SUPABASE_URL:database, VERCEL_ENV:'production',
+  });
+  assert.equal(managementOwner().telegram,ownerTelegram);
+  assert.equal(ownerAccount(testOwner),false);
+  process.env.VERCEL_ENV='preview';
+  assert.equal(ownerAccount(testOwner),true);
+  process.env.SUPABASE_URL='https://different-project.example';
+  assert.equal(ownerAccount(testOwner),false);
+} finally {
+  for (const key of ['CONTROL_CENTER_PREVIEW_OWNER','CONTROL_CENTER_PREVIEW_DATABASE','SUPABASE_URL','VERCEL_ENV']) {
+    if (priorEnvironment[key] === undefined) delete process.env[key];
+    else process.env[key] = priorEnvironment[key];
+  }
+}
 
 const db = new PGlite();
 try {

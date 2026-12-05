@@ -1,7 +1,7 @@
 import { availableRoom } from "./erae-owner.js";
 import { currentWeek } from "./bot-services.js";
 import { liveCodeUrl } from "../live-code.js";
-import { ownerTelegram, presenceDay } from "./presence.js";
+import { managementOwner, presenceDay } from "./presence.js";
 import { digest, PortalError, query, setting, studentNumber, uuidPattern } from "./portal-store.js";
 const pageSize = 25;
 const roles = { student: "\u062F\u0627\u0646\u0634\u062C\u0648", teacher: "\u0627\u0633\u062A\u0627\u062F" };
@@ -77,6 +77,7 @@ async function pageRows(table, filters, input, project) {
   return { rows: rows.slice(0, size).map(project), more: rows.length > size && page < 1e3 };
 }
 async function accountRows(input, pending) {
+  const ownerTelegram = managementOwner().telegram;
   return pageRows("portal_profiles", {
     select: "id,username,first_name,last_name,student_number,active,role,review_status,telegram_id,requested_at",
     order: "requested_at.desc,id.desc",
@@ -276,7 +277,7 @@ async function telegramStatus() {
 }
 async function announcements(input) {
   const rows = await pageRows("portal_announcements", {
-    admin_telegram_id: "eq." + ownerTelegram,
+    admin_telegram_id: "eq." + managementOwner().telegram,
     select: "id,state,expires_at",
     order: "expires_at.desc,id.desc",
     ...choice(input, "state", ["draft", "sending", "sent", "cancelled"])
