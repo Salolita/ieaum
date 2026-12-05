@@ -3,6 +3,7 @@ import { currentProfile, limit, PortalError, query, reply, uuidPattern, write } 
 import { ownerAccount, ownerTelegram, presenceDay, presenceSettings } from "./presence.js";
 import { telegram, TelegramDeliveryError } from "./telegram-delivery.js";
 import { quizManager } from "./portal-quizzes.js";
+import { andazReport } from "./andaz-report.js";
 const presenceMenuLabel = "\u0627\u0639\u0644\u0627\u0646 \u062E\u0631\u0648\u062C \u0627\u0632 \u062C\u0644\u0633\u0647";
 async function presenceMenu(chat, messageId) {
   if (chat !== ownerTelegram) return;
@@ -39,6 +40,10 @@ async function manageSite(request, body) {
   if (!body && params.get("scope") === "access") return reply({ canManage: manager, canManageQuizzes: quizManager(profile) });
   if (!profile || !manager) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
   if (body) {
+    if (body.action === "andaz:report") {
+      await limit("site-andaz-report:" + profile.id, 100);
+      return andazReport(body);
+    }
     const id = typeof body.id === "string" ? body.id : "";
     if (!uuidPattern.test(id) || !["delete", "disable", "enable"].includes(String(body.action))) {
       throw new PortalError(422, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u062F\u06CC\u0631\u06CC\u062A \u0627\u0631\u0627\u0626\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
