@@ -23,6 +23,7 @@
         <button class="button secondary" type="button" data-view="rooms">ارائه‌های کاربران</button>
         <button class="button secondary" type="button" data-view="report">گزارش خروج از جلسه</button>
         <button class="button secondary" type="button" data-view="quizzes">مدیریت آزمون‌ها</button>
+        <button class="button secondary" type="button" data-view="andaz" hidden>گزارش انداز برانداز</button>
       </div>
       <div id="management-records">
         <label id="management-date" hidden>تاریخ گزارش <input type="date" id="report-day"></label>
@@ -33,6 +34,33 @@
         </div>
       </div>
       <div id="management-quizzes" class="account-ui" hidden></div>
+      <section id="management-andaz" class="management-andaz" aria-labelledby="andaz-report-title" hidden>
+        <h2 id="andaz-report-title">گزارش انداز برانداز</h2>
+        <form id="andaz-search">
+          <label for="andaz-search-term">نام و نام خانوادگی، نام کاربری یا شمارهٔ دانشجویی</label>
+          <div class="andaz-report-controls">
+            <input id="andaz-search-term" maxlength="100" type="search" dir="auto" autocomplete="off">
+            <button type="submit" class="button secondary">جست‌وجو</button>
+          </div>
+        </form>
+        <div class="andaz-report-controls">
+          <label>نوع خروجی
+            <select id="andaz-report-format">
+              <option value="passed">دروس گذراندهٔ دانشجویان</option>
+              <option value="eligible">دروس دارای بیشترین دانشجوی واجد شرایط</option>
+            </select>
+          </label>
+          <button type="button" class="button secondary" id="andaz-export">دانلود CSV</button>
+        </div>
+        <p id="andaz-report-help">خروجی شامل همهٔ نتیجه‌های جست‌وجو است. با جست‌وجوی خالی، گزارش کل دانشجویانی را می‌گیرید که درس ثبت کرده‌اند.</p>
+        <p id="andaz-report-eligibility" hidden>واجد شرایط بودن با پیش‌نیازها، هم‌نیازها و تعداد واحدهای ثبت‌شده سنجیده می‌شود. دروس نیازمند بررسی جداگانه در این شمارش نیستند.</p>
+        <p id="andaz-report-status" role="status"></p>
+        <div id="andaz-report-results" class="andaz-report-results"></div>
+        <div class="andaz-report-controls">
+          <button type="button" class="button secondary" id="andaz-prev" disabled>صفحهٔ قبل</button>
+          <button type="button" class="button secondary" id="andaz-next" disabled>صفحهٔ بعد</button>
+        </div>
+      </section>
     </div>
   </main>
   <footer class="ieaum-footer">

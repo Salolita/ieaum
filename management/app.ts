@@ -1,5 +1,6 @@
 import './style.css';
 import { attendanceDuration, attendanceStatus, downloadAttendance, type Attendee } from '../portal/client/utils/erae-attendance';
+import { mountAndazReport } from './andaz-report';
 
 type Room = { id: string; title: string; published: boolean; moderation_disabled: boolean; owner: { first_name: string; last_name: string } };
 type Event = { service: 'presentation' | 'quiz' | 'livecode'; session_title: string; attendee_name: string; created_at: string };
@@ -16,10 +17,13 @@ const next = document.querySelector<HTMLButtonElement>('#page-next')!;
 const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-view]'));
 const records = document.querySelector<HTMLElement>('#management-records')!;
 const quizzes = document.querySelector<HTMLElement>('#management-quizzes')!;
+const andaz = document.querySelector<HTMLElement>('#management-andaz')!;
 const login = document.querySelector<HTMLAnchorElement>('#management-login')!;
-const managementView = (value: string | null | undefined) => value === 'report' || value === 'quizzes' ? value : 'rooms';
+const managementView = (value: string | null | undefined) =>
+  value === 'report' || value === 'quizzes' || value === 'andaz' ? value : 'rooms';
 let view = managementView(new URLSearchParams(location.search).get('view'));
 let quizzesMounted = false;
+let andazMounted = false;
 let page = 1;
 let latest = 0;
 
@@ -119,8 +123,17 @@ async function load() {
   const scope = view;
   status.textContent = 'در حال بارگذاری…';
   buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === scope)));
-  records.hidden = scope === 'quizzes';
-  quizzes.hidden = !records.hidden;
+  records.hidden = scope === 'quizzes' || scope === 'andaz';
+  quizzes.hidden = scope !== 'quizzes';
+  andaz.hidden = scope !== 'andaz';
+  if (scope === 'andaz') {
+    if (!andazMounted) {
+      mountAndazReport(andaz, url);
+      andazMounted = true;
+    }
+    status.textContent = '';
+    return;
+  }
   if (scope === 'quizzes') {
     try {
       if (!quizzesMounted) {
@@ -172,6 +185,8 @@ void request<{ canManage: boolean; canManageQuizzes: boolean }>('&scope=access')
     view = 'quizzes';
     for (const button of buttons) button.hidden = button.dataset.view !== 'quizzes';
   }
+  const andazButton = buttons.find(button => button.dataset.view === 'andaz');
+  if (andazButton) andazButton.hidden = !result.canManage;
   content.hidden = false;
   void load();
 }).catch(error);

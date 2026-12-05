@@ -9,3 +9,13 @@
 #management-status:not(:empty) { margin-block: .65rem; }
 #management-list { display: grid; gap: .65rem; margin-block: .7rem; }
 .management input { border: 1px solid var(--line); border-radius: .5rem; padding: .35rem; background: var(--panel); color: inherit; }
+.management-andaz { display: grid; gap: .85rem; margin-block-start: 1rem; }
+.management-andaz form { display: grid; gap: .35rem; }
+.andaz-report-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.management-andaz input { flex: 1; min-inline-size: 10rem; }
+.management-andaz input, .management-andaz select { padding: .55rem .65rem; font: inherit; }
+.management-andaz select { display: block; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); color: inherit; max-inline-size: 100%; }
+.andaz-report-results { display: grid; gap: .65rem; }
+.andaz-report-results article { display: grid; gap: .35rem; }
+.andaz-report-results article p { text-align: start; direction: ltr; justify-self: start; overflow-wrap: anywhere; }
+.andaz-report-results summary { cursor: pointer; }
