@@ -3,6 +3,7 @@ import { currentProfile, limit, PortalError, query, reply, uuidPattern, write } 
 import { ownerAccount, ownerTelegram, presenceDay, presenceSettings } from './presence.js';
 import { telegram, TelegramDeliveryError } from './telegram-delivery.js';
 import { quizManager } from './portal-quizzes.js';
+import { andazReport } from './andaz-report.js';
 
 export const presenceMenuLabel = 'اعلان خروج از جلسه';
 
@@ -41,6 +42,10 @@ export async function manageSite(request: Request, body?: Record<string, unknown
   if (!body && params.get('scope') === 'access') return reply({ canManage: manager, canManageQuizzes: quizManager(profile) });
   if (!profile || !manager) throw new PortalError(403, 'دسترسی مدیر IEAUM لازم است.');
   if (body) {
+    if (body.action === 'andaz:report') {
+      await limit('site-andaz-report:' + profile.id, 100);
+      return andazReport(body);
+    }
     const id = typeof body.id === 'string' ? body.id : '';
     if (!uuidPattern.test(id) || !['delete', 'disable', 'enable'].includes(String(body.action))) {
       throw new PortalError(422, 'درخواست مدیریت ارائه معتبر نیست.');

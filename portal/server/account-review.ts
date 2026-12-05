@@ -1,5 +1,5 @@
 import {
-  AuthAccountExists, internalEmail, limit, PortalError, query, setting, supabase, uuidPattern, verifyPassword, write,
+  AuthAccountExists, internalEmail, limit, PortalError, query, rpc, setting, supabase, uuidPattern, verifyPassword, write,
 } from './portal-store.js';
 import { panelButton, telegram, TelegramDeliveryError } from './telegram-delivery.js';
 
@@ -94,7 +94,7 @@ function reviewText(account: AccountRequest) {
 function sendReview(chat: string, account: AccountRequest) {
   return telegram('sendMessage', { chat_id: chat, text: reviewText(account), protect_content: chat === membershipReviewer, reply_markup: { inline_keyboard: [[
     { text: 'تأیید', callback_data: `approve:${account.id}` },
-    { text: chat === membershipReviewer ? 'رد عضویت' : 'لغو', callback_data: `reject:${account.id}` },
+    { text: chat === membershipReviewer ? 'رد و حذف درخواست' : 'لغو و حذف درخواست', callback_data: `reject:${account.id}` },
   ]] } });
 }
 export async function notifyReview(account: AccountRequest) {
@@ -158,22 +158,30 @@ export async function decideReview(callback: ReviewCallback) {
     return;
   }
   const approved = decision === 'approve';
-  const [account] = await write<AccountRequest[]>('portal_profiles', 'PATCH', {
-    active: approved, review_status: approved ? 'approved' : 'rejected',
-  }, { id: `eq.${id}`, review_status: 'eq.pending', select: requestFields,
+  const [account] = approved ? await write<AccountRequest[]>('portal_profiles', 'PATCH', {
+    active: true, review_status: 'approved',
+  }, { id: `eq.${id}`, review_status: 'eq.pending', active: 'eq.false', select: requestFields,
     ...(delegated ? { or: `(telegram_id.is.null,telegram_id.neq.${membershipReviewer})` } : {}),
+  }) : [];
+  const [removed] = approved ? [] : await rpc<{ recipient: string | null }[]>('portal_reject_account_request', {
+    p_id: id, p_excluded_chat: delegated ? membershipReviewer : null,
   });
-  let status = account ? approved ? 'حساب تأیید شد.' : 'درخواست لغو شد.' : 'این درخواست قبلاً بررسی شده است.';
-  if (account?.telegram_id) {
+  const decided = Boolean(account || removed);
+  const recipient = account?.telegram_id ?? removed?.recipient;
+  let status = decided
+    ? approved ? 'حساب تأیید شد.' : 'درخواست لغو و اطلاعات ثبت‌نام حذف شد.'
+    : 'این درخواست قبلاً بررسی شده یا قابل تغییر نیست.';
+  if (recipient) {
     try {
       await telegram('sendMessage', {
-        chat_id: account.telegram_id, text: reviewStatusText[approved ? 'approved' : 'rejected'],
+        chat_id: recipient, text: approved ? reviewStatusText.approved
+          : 'درخواست حساب شما لغو و اطلاعات ثبت‌نام حذف شد. برای ثبت درخواست جدید از گزینهٔ ساخت حساب استفاده کنید.',
         ...(approved ? { reply_markup: panelButton() } : {}),
       });
     } catch {
-      status += ' ارسال پیام تلگرام ناموفق بود. کاربر می‌تواند وضعیت حساب را در ربات ببیند.';
+      status += ' ارسال پیام تلگرام ناموفق بود.';
     }
-  } else if (account) {
+  } else if (decided) {
     status += ' حساب به تلگرام متصل نیست.';
   }
   await Promise.allSettled([

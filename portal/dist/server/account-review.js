@@ -4,6 +4,7 @@ import {
   limit,
   PortalError,
   query,
+  rpc,
   setting,
   supabase,
   uuidPattern,
@@ -94,7 +95,7 @@ ${detail}`;
 function sendReview(chat, account) {
   return telegram("sendMessage", { chat_id: chat, text: reviewText(account), protect_content: chat === membershipReviewer, reply_markup: { inline_keyboard: [[
     { text: "\u062A\u0623\u06CC\u06CC\u062F", callback_data: `approve:${account.id}` },
-    { text: chat === membershipReviewer ? "\u0631\u062F \u0639\u0636\u0648\u06CC\u062A" : "\u0644\u063A\u0648", callback_data: `reject:${account.id}` }
+    { text: chat === membershipReviewer ? "\u0631\u062F \u0648 \u062D\u0630\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A" : "\u0644\u063A\u0648 \u0648 \u062D\u0630\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A", callback_data: `reject:${account.id}` }
   ]] } });
 }
 async function notifyReview(account) {
@@ -155,27 +156,34 @@ async function decideReview(callback) {
     return;
   }
   const approved = decision === "approve";
-  const [account] = await write("portal_profiles", "PATCH", {
-    active: approved,
-    review_status: approved ? "approved" : "rejected"
+  const [account] = approved ? await write("portal_profiles", "PATCH", {
+    active: true,
+    review_status: "approved"
   }, {
     id: `eq.${id}`,
     review_status: "eq.pending",
+    active: "eq.false",
     select: requestFields,
     ...delegated ? { or: `(telegram_id.is.null,telegram_id.neq.${membershipReviewer})` } : {}
+  }) : [];
+  const [removed] = approved ? [] : await rpc("portal_reject_account_request", {
+    p_id: id,
+    p_excluded_chat: delegated ? membershipReviewer : null
   });
-  let status = account ? approved ? "\u062D\u0633\u0627\u0628 \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F." : "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0644\u063A\u0648 \u0634\u062F." : "\u0627\u06CC\u0646 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0642\u0628\u0644\u0627\u064B \u0628\u0631\u0631\u0633\u06CC \u0634\u062F\u0647 \u0627\u0633\u062A.";
-  if (account?.telegram_id) {
+  const decided = Boolean(account || removed);
+  const recipient = account?.telegram_id ?? removed?.recipient;
+  let status = decided ? approved ? "\u062D\u0633\u0627\u0628 \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F." : "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0644\u063A\u0648 \u0648 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062B\u0628\u062A\u200C\u0646\u0627\u0645 \u062D\u0630\u0641 \u0634\u062F." : "\u0627\u06CC\u0646 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0642\u0628\u0644\u0627\u064B \u0628\u0631\u0631\u0633\u06CC \u0634\u062F\u0647 \u06CC\u0627 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.";
+  if (recipient) {
     try {
       await telegram("sendMessage", {
-        chat_id: account.telegram_id,
-        text: reviewStatusText[approved ? "approved" : "rejected"],
+        chat_id: recipient,
+        text: approved ? reviewStatusText.approved : "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0644\u063A\u0648 \u0648 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062B\u0628\u062A\u200C\u0646\u0627\u0645 \u062D\u0630\u0641 \u0634\u062F. \u0628\u0631\u0627\u06CC \u062B\u0628\u062A \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062C\u062F\u06CC\u062F \u0627\u0632 \u06AF\u0632\u06CC\u0646\u0647\u0654 \u0633\u0627\u062E\u062A \u062D\u0633\u0627\u0628 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F.",
         ...approved ? { reply_markup: panelButton() } : {}
       });
     } catch {
-      status += " \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F. \u06A9\u0627\u0631\u0628\u0631 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u0648\u0636\u0639\u06CC\u062A \u062D\u0633\u0627\u0628 \u0631\u0627 \u062F\u0631 \u0631\u0628\u0627\u062A \u0628\u0628\u06CC\u0646\u062F.";
+      status += " \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F.";
     }
-  } else if (account) {
+  } else if (decided) {
     status += " \u062D\u0633\u0627\u0628 \u0628\u0647 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u062A\u0635\u0644 \u0646\u06CC\u0633\u062A.";
   }
   await Promise.allSettled([

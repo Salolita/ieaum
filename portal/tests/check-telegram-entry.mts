@@ -10,9 +10,10 @@ assert.deepEqual(currentWeek('2026-11-21', true, '2026-11-19', true), { date:'20
 assert.deepEqual(currentWeek('2026-11-21', true, '2026-11-21', true), { date:'2026-11-21', odd:true });
 const reviewer=8592192595;
 Object.assign(process.env,{PORTAL_ENABLED:'true',PORTAL_ORIGIN:origin,TELEGRAM_BOT_TOKEN:'fixture',TELEGRAM_WEBHOOK_SECRET:'hook',TELEGRAM_ADMIN_IDS:`777,${reviewer}`,SUPABASE_URL:'https://test.example',SUPABASE_PUBLIC_KEY:'fixture',SUPABASE_SECRET_KEY:'fixture'});
-const id='00000000-0000-4000-8000-000000000001';
+let id='00000000-0000-4000-8000-000000000001';
 const profile={id,active:true,role:'teacher',review_status:'approved',telegram_id:null,first_name:'Fixture',last_name:'Teacher'};
 const tickets=new Map(), sessions=new Set(), deliveries=[];
+let deleted = false;
 let membershipRetryAt = null;
 let rejectReviewDelivery = true;
 let weekEnabled=false;
@@ -52,10 +53,16 @@ globalThis.fetch=async (url,options)=>{
   return Response.json([{enabled:weekEnabled,weekday:weekSchedule.weekday,minute_of_day:weekSchedule.minute_of_day}]);
  }
  if(p.endsWith('/portal_auth_email'))return Response.json('fixture@ieaum.invalid');
- if(p.endsWith('/token')) return body.password===verifiedPassword ? Response.json({user:{id},access_token:'fixture-session'}) : Response.json({}, {status:400});
+ if(p.endsWith('/token')) return !deleted && body.password===verifiedPassword ? Response.json({user:{id},access_token:'fixture-session'}) : Response.json({}, {status:400});
  if(p.endsWith('/admin/users/'+id)){assert.equal(options.method,'PUT');verifiedPassword=body.password;tickets.clear();sessions.clear();return Response.json({id});}
  if(p.endsWith('/logout')) return new Response(null,{status:204});
+ if(p.endsWith('/portal_reject_account_request')){
+  if(deleted || body.p_id!==id || profile.review_status!=='pending' || profile.active || body.p_excluded_chat===profile.telegram_id) return Response.json([]);
+  deleted=true;tickets.clear();sessions.clear();
+  return Response.json([{recipient:profile.telegram_id}]);
+ }
  if(p.endsWith('/portal_profiles')){
+  if(deleted) return Response.json([]);
   if(uri.searchParams.has('review_status')&&uri.searchParams.get('review_status')!==`eq.${profile.review_status}`)return Response.json([]);
   if(uri.searchParams.get('or')?.includes(`telegram_id.neq.${profile.telegram_id}`))return Response.json([]);
   if(options.method==='PATCH'){
@@ -212,8 +219,15 @@ assert.deepEqual(reviewMessages()[0].reply_markup.inline_keyboard[0].map(button=
 await callback(56,`approve:${id}`);
 assert.equal(profile.review_status,'pending');
 await callback(reviewer,`reject:${id}`);
-assert.equal(profile.review_status,'rejected');
-profile.review_status='pending';
+assert.equal(deleted,true);
+assert.match(deliveries.at(-1).text,/اطلاعات ثبت‌نام حذف شد/);
+assert.equal((await post(login)).status,401);
+const rejectedId=id;
+id='00000000-0000-4000-8000-000000000002';
+Object.assign(profile,{id,review_status:'pending'});
+deleted=false;
+await callback(reviewer,`reject:${rejectedId}`);
+assert.equal(deleted,false);
 await callback(reviewer,`approve:${id}`);
 assert.equal(profile.active,true);
 profile.telegram_id=String(reviewer);
