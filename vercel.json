@@ -2,17 +2,17 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "redirects": [{ "source": "/erae-tori", "destination": "/erae-tori/", "permanent": false }],
   "rewrites": [
-    { "source": "/api/account", "destination": "https://numeralab.ieaum.ir/api/erae-session" },
-    { "source": "/uni-ludo/api", "destination": "https://numeralab.ieaum.ir/api/uniludo" },
-    { "source": "/erae-tori/api/session", "destination": "https://numeralab.ieaum.ir/api/erae-session" },
-    { "source": "/erae-tori/api", "destination": "https://numeralab.ieaum.ir/api/erae-tori" },
+    { "source": "/api/account", "destination": "/api/preview-bridge?_preview_route=account" },
+    { "source": "/uni-ludo/api", "destination": "/api/preview-bridge?_preview_route=ludo" },
+    { "source": "/erae-tori/api/session", "destination": "/api/preview-bridge?_preview_route=account" },
+    { "source": "/erae-tori/api", "destination": "/api/preview-bridge?_preview_route=presentation" },
     {
       "source": "/egtesadkalan",
       "destination": "/egtesadkalan/index.html"
     },
     {
       "source": "/egtesadkalan/api",
-      "destination": "https://numeralab.ieaum.ir/api/presentation"
+      "destination": "/api/preview-bridge?_preview_route=economics"
     }
   ],
   "headers": [
