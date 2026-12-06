@@ -74,6 +74,7 @@
 .game-ranking-table td:nth-child(2) { text-align: start; overflow-wrap: anywhere; }
 .game-ranking-table tr[data-mine='true'] { background: #3a2455; }
 .game-manual-jetons { color:#82e6a8; font-size:.78em; margin-inline-start:.35rem; white-space:nowrap; }
+.game-jeton-debit { color:#ff9aab; }
 .game-ranking-note { font-size:.85em; line-height:1.7; }
 .game-home-brand { display: grid; justify-items: center; }
 .game-home-brand > div { display: flex; align-items: center; gap: .65rem; font-weight: 800; }

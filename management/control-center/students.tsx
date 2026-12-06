@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ControlCell } from '../../portal/control-center';
+import { topicGroups, type Topic, type TopicKind } from '../../portal/talent/catalog';
 import { api, downloadCsv, errorMessage } from './api';
 import { LoadState, Notice, numbers, PagedTable, rangeOptions, Rows, useData } from './widgets';
 
@@ -19,7 +20,7 @@ export function AndazPage() {
       <label>نام، نام کاربری یا شمارهٔ دانشجویی<input type="search" maxLength={100} value={draft} onChange={event=>setDraft(event.target.value)}/></label>
       <button className="cc-button" type="submit">جست‌وجو</button>
     </form>
-    <div className="cc-actions">
+    <div className="cc-andaz-export">
       <label>نوع خروجی<select value={format} onChange={event=>{setFormat(event.target.value as typeof format);setPages(['']);}}>
         <option value="passed">درس‌های گذرانده</option><option value="eligible">دروس واجد شرایط ترم آینده</option></select></label>
       <button className="cc-button" disabled={busy} onClick={async()=>{
@@ -43,17 +44,52 @@ export function AndazPage() {
 }
 
 export function TalentPage({initialRange}: {initialRange:string}) {
-  const [tab,setTab] = useState<'request'|'skills'|'delivery'>('request');
+  const [tab,setTab] = useState<'request'|'skills'|'delivery'|'topics'>('request');
   const columns = tab==='request'?['موضوع','نوع','وضعیت','زمان ثبت']:
     tab==='skills'?['مهارت','تازه‌سازی']:['نوع پیام','وضعیت','تعداد تلاش','زمان ثبت'];
   return <div className="cc-stack">
     <div className="cc-actions">
-      {([['request','درخواست‌های یادگیری'],['skills','مهارت‌ها'],['delivery','وضعیت تحویل اعلان']] as const).map(([key,label])=>
+      {([['request','درخواست‌های یادگیری'],['skills','مهارت‌ها'],['delivery','وضعیت تحویل اعلان'],['topics','مدیریت موضوعات']] as const).map(([key,label])=>
         <button className="cc-button" key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}
     </div>
-    <PagedTable key={tab} action="talent" fixed={{kind:tab}} columns={columns} initial={{range:initialRange}}
+    {tab==='topics'?<TalentTopics/>:<PagedTable key={tab} action="talent" fixed={{kind:tab}} columns={columns} initial={{range:initialRange}}
       filters={[{key:'range',label:'بازه',options:rangeOptions},...(tab==='request'?[{key:'search',label:'موضوع'},
-        {key:'state',label:'وضعیت',options:[['open','باز'],['matched','تطبیق‌شده'],['cancelled','لغوشده']] as const}]:[])]}/>
+        {key:'state',label:'وضعیت',options:[['open','باز'],['matched','تطبیق‌شده'],['cancelled','لغوشده']] as const}]:[])]}/>}
+  </div>;
+}
+
+function TalentTopics() {
+  const [kind,setKind]=useState<TopicKind>('skill');
+  const [category,setCategory]=useState('');
+  const [title,setTitle]=useState('');
+  const [status,setStatus]=useState('');
+  const [busy,setBusy]=useState(false);
+  const topics=useData<{topics:Topic[]}>({action:'talent:topics'});
+  return <div className="cc-stack">
+    <form className="cc-card cc-stack" onSubmit={async event=>{
+      event.preventDefault();
+      if(busy)return;
+      setBusy(true);setStatus('');
+      try {await api({action:'talent:topic-add',kind,category,title});setTitle('');setStatus('موضوع به هر دو فهرست اضافه شد.');topics.retry();}
+      catch(error){setStatus(errorMessage(error));}finally{setBusy(false);}
+    }}>
+      <h2>افزودن موضوع به استعداد و علاقه</h2>
+      <div className="cc-form-grid">
+        <label>نوع موضوع<select value={kind} onChange={event=>{setKind(event.target.value as TopicKind);setCategory('');}}>
+          <option value="skill">مهارت</option><option value="course">درس</option>
+        </select></label>
+        <label>دسته<select required value={category} onChange={event=>setCategory(event.target.value)}>
+          <option value="">انتخاب دسته</option>
+          {topicGroups[kind].map(group=><option key={group.id} value={group.id}>{group.title}</option>)}
+        </select></label>
+        <label>عنوان<input value={title} required maxLength={120} onChange={event=>setTitle(event.target.value)}/></label>
+      </div>
+      <button className="cc-button cc-primary" type="submit" disabled={busy}>{busy?'در حال ثبت…':'افزودن موضوع'}</button>
+      {status&&<Notice>{status}</Notice>}
+    </form>
+    {topics.value?<Rows columns={['موضوع','نوع','دسته']} rows={topics.value.topics.map(topic=>({id:topic.id,
+      cells:[topic.title,topic.kind==='skill'?'مهارت':'درس',topicGroups[topic.kind].find(group=>group.id===topic.category)?.title??topic.category]}))}/>
+      :<LoadState error={topics.error} retry={topics.retry}/>}
   </div>;
 }
 

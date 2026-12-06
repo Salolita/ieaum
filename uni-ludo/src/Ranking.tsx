@@ -33,16 +33,19 @@ export function Ranking({token, onClose, onError}: {token: string; onClose: () =
             <thead><tr>
               <th scope="col">رتبه</th><th scope="col">بازیکن</th><th scope="col">ژتون</th><th scope="col">بازی</th>
             </tr></thead>
-            <tbody>{rows.map((row, index) => <tr key={index} data-mine={row.mine}>
+            <tbody>{rows.map((row, index) => {
+              const added=row.manualAdded??Math.max(0,row.manualPoints??0);
+              const removed=row.manualRemoved??Math.max(0,-(row.manualPoints??0));
+              return <tr key={index} data-mine={row.mine}>
               <td>{row.rank <= 3 ? <span role="img" aria-label={'رتبهٔ ' + digits(row.rank)}>{['🥇','🥈','🥉'][row.rank - 1]}</span> : digits(row.rank)}</td>
-              <td><bdi>{row.name}</bdi></td><td>{digits(row.points)}{!!row.manualPoints&&<small className="game-manual-jetons">
-                <bdi dir="ltr">+{digits(row.manualPoints)}</bdi>
-              </small>}</td><td>{digits(row.games)}</td>
-            </tr>)}
+              <td><bdi>{row.name}</bdi></td><td>{digits(row.points)}{!!added&&<small className="game-manual-jetons" aria-label={digits(added)+' ژتون افزوده‌شده'}><bdi dir="ltr">+{digits(added)}</bdi></small>}
+                {!!removed&&<small className="game-manual-jetons game-jeton-debit" aria-label={digits(removed)+' ژتون کم‌شده'}><bdi dir="ltr">−{digits(removed)}</bdi></small>}
+              </td><td>{digits(row.games)}</td>
+            </tr>;})}
             {!rows.length && <tr><td colSpan={4}>هنوز نتیجه‌ای ثبت نشده است.</td></tr>}</tbody>
           </table>
         </div>
-        <p className="game-ranking-note">عدد سبز کنار ژتون‌های بازی، ژتون دستی اضافه‌شده توسط مدیر است.<br/>رتبه بر اساس مجموع ژتون‌های بازی و ژتون‌های دستی محاسبه می‌شود.</p>
+        <p className="game-ranking-note">عدد سبز (+) افزایش ژتون و عدد قرمز (−) کاهش ژتون به‌دست مدیر را نشان می‌دهد.<br/>رتبه بر اساس ژتون بازی پس از اعمال این تغییرات محاسبه می‌شود.</p>
       </>}
       <button type="button" onClick={onClose} className="game-secondary game-back">بازگشت به بازی</button>
     </section>

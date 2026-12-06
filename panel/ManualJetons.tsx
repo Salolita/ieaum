@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { controlCenterEndpoint } from '../portal/control-center';
-import { jetonAmountError, jetonGrantLabel, jetonStep, maxJetonGrant, validJetonAmount } from '../portal/jetons';
+import { jetonAmountError, jetonGrantLabel, jetonOperations, jetonStep, maxJetonGrant, validJetonAmount, type JetonOperation } from '../portal/jetons';
 
 type Recipient = {id:string;name:string;username:string;studentNumber:string|null};
 const numbers = new Intl.NumberFormat('fa-IR');
@@ -16,6 +16,7 @@ async function request<T>(body:Record<string,unknown>, signal:AbortSignal): Prom
 export function ManualJetons({onClose}: {onClose:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const active=useRef<AbortController|null>(null);
+  const [operation,setOperation]=useState<JetonOperation>();
   const [term,setTerm]=useState('');
   const [results,setResults]=useState<{rows:Recipient[];more:boolean}>();
   const [selected,setSelected]=useState<Recipient>();
@@ -24,6 +25,8 @@ export function ManualJetons({onClose}: {onClose:()=>void}) {
   const [done,setDone]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const remove=operation==='remove';
+  const operationLabel=operation ? jetonOperations[operation] : jetonGrantLabel;
   useEffect(()=>{
     const element=dialog.current!;
     element.showModal();
@@ -49,15 +52,18 @@ export function ManualJetons({onClose}: {onClose:()=>void}) {
   }}>
     <div className="panel-jeton-content">
       <h2 id="jeton-heading">{jetonGrantLabel}</h2>
-      {done?<p role="status">{done}</p>:selected ? confirmation
+      {!operation?<div className="panel-jeton-actions">
+        {Object.entries(jetonOperations).map(([key,label])=><button type="button" className="button" key={key}
+          onClick={()=>setOperation(key as JetonOperation)}>{label}</button>)}
+      </div>:done?<p role="status">{done}</p>:selected ? confirmation
         ?<form onSubmit={event=>{
           event.preventDefault();
-          void run<{amount:number}>({action:'jetons:grant',id:selected.id,...confirmation},
-            value=>setDone(`${numbers.format(value.amount)} ژتون به حساب ${selected.name} اضافه شد.`));
+          void run<{amount:number}>({action:remove?'jetons:debit':'jetons:grant',id:selected.id,...confirmation},
+            value=>setDone(`${numbers.format(value.amount)} ژتون ${remove?'از':'به'} حساب ${selected.name} ${remove?'کم':'اضافه'} شد.`));
         }}>
-          <p>افزودن {numbers.format(confirmation.amount)} ژتون به {selected.name} (<bdi>{selected.username}</bdi>) را تأیید می‌کنید؟</p>
+          <p>{remove?'کاهش':'افزایش'} {numbers.format(confirmation.amount)} ژتون حساب {selected.name} (<bdi>{selected.username}</bdi>) را تأیید می‌کنید؟</p>
           <div className="panel-jeton-actions">
-            <button type="submit" className="button primary" disabled={busy}>{busy?'در حال ثبت…':'تأیید افزودن ژتون'}</button>
+            <button type="submit" className="button primary" disabled={busy}>{busy?'در حال ثبت…':'تأیید '+operationLabel}</button>
             <button type="button" className="button" disabled={busy} onClick={()=>{setConfirmation(undefined);setError('');}}>ویرایش مقدار</button>
           </div>
         </form>
@@ -74,6 +80,7 @@ export function ManualJetons({onClose}: {onClose:()=>void}) {
             <button type="button" className="button" onClick={()=>{setSelected(undefined);setError('');}}>تغییر حساب</button></div>
         </form>
         :<>
+          <h3>{operationLabel}</h3>
           <form onSubmit={event=>{
             event.preventDefault();setResults(undefined);
             void run<{rows:Recipient[];more:boolean}>({action:'jetons:recipients',search:term.trim()},setResults);
@@ -89,7 +96,9 @@ export function ManualJetons({onClose}: {onClose:()=>void}) {
         </>}
       {error&&<p role="alert">{error}</p>}
       <div className="panel-jeton-actions">
-        {done&&<button type="button" className="button" onClick={()=>{setDone('');setSelected(undefined);setConfirmation(undefined);}}>افزودن برای حساب دیگر</button>}
+        {operation&&<button type="button" className="button" disabled={busy} onClick={()=>{
+          setOperation(undefined);setSelected(undefined);setConfirmation(undefined);setDone('');setError('');
+        }}>انتخاب عملیات دیگر</button>}
         <button type="button" className="button" onClick={onClose} disabled={busy}>بستن</button>
       </div>
     </div>
