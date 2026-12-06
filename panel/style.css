@@ -22,3 +22,12 @@
 @media (min-width: 641px) {
   .panel-services { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+.panel-jetons { position:fixed; inset:0; margin:auto; width:min(calc(100% - 28px), 34rem); max-height:calc(100dvh - 28px); padding:0; overflow:auto; background:var(--panel); color:var(--white); border:1px solid var(--line); border-radius:1rem; }
+.panel-jetons::backdrop { background:#08050dc9; }
+.panel-jeton-content, .panel-jeton-content form { display:grid; gap:.75rem; min-width:0; }
+.panel-jeton-content { padding:1rem; overflow-wrap:anywhere; }
+.panel-jeton-content h2 { font-size:1.15rem; }
+.panel-jeton-content label input { display:block; width:100%; min-width:0; margin-block-start:.35rem; padding:.55rem .65rem; background:var(--bg,#100c17); border:1px solid var(--line); border-radius:.55rem; }
+.panel-jeton-content ul { display:grid; gap:.35rem; padding:0; list-style:none; }
+.panel-jeton-content li button { width:100%; text-align:start; }
+.panel-jeton-actions { display:flex; flex-wrap:wrap; gap:.5rem; }

@@ -1,27 +1,56 @@
 import { useState } from 'react';
-import type { ControlMetric, ControlRange } from '../../portal/control-center';
+import type { ControlMetric, ControlRange, ControlUsage } from '../../portal/control-center';
 import { QuizPanel } from '../../portal/client/components/QuizPanel';
 import { api, errorMessage } from './api';
 import { ContentPage } from './content';
 import { AccountPage, CommentsPage, PresentationsPage } from './operations';
 import { catalog, path, subprofiles, type Section } from './registry';
 import { AndazPage, MenchakPage, NotesPage, TalentPage } from './students';
-import { LoadState, Notice, numbers, PagedTable, rangeOptions, times, today, useData } from './widgets';
+import { LoadState, LongText, Notice, numbers, PagedTable, rangeOptions, times, today, useData } from './widgets';
 
 type Navigate = (section:Section, params?:Record<string,string>)=>void;
 type Export = {filename:string;createdAt:string};
+
+function RangePicker({range,onChange,onRefresh}: {range:ControlRange;onChange:(value:ControlRange)=>void;onRefresh:()=>void}) {
+  return <div className="cc-range">
+    <div className="cc-range-options" role="group" aria-label="بازهٔ گزارش به وقت تهران">
+      {rangeOptions.map(([value,label])=><button type="button" className="cc-button" aria-pressed={range===value}
+        key={value} onClick={()=>onChange(value)}>{label}</button>)}
+    </div>
+    <button type="button" className="cc-button" onClick={onRefresh}>↻ تازه‌سازی</button>
+  </div>;
+}
+
+function Usage() {
+  const [range,setRange]=useState<ControlRange>('7d');
+  const result=useData<ControlUsage>({action:'usage',range});
+  const data=result.value;
+  const percent=new Intl.NumberFormat('fa-IR',{style:'percent',maximumFractionDigits:1});
+  return <div className="cc-stack">
+    <p>درصد استفاده از هر سرویس بر اساس تعداد دانشجویان فعال حساب می‌شود. در هر بازه هر دانشجو برای هر سرویس یک‌بار شمرده می‌شود.</p>
+    <p>ورودهای ثبت‌شده پس از فعال‌سازی این گزارش محاسبه می‌شوند. ورود مهمان و فعالیت خارج از پلتفرم در این آمار ثبت نمی‌شود.</p>
+    <RangePicker range={range} onChange={setRange} onRefresh={result.retry}/>
+    {data ? <section className="cc-card cc-stack" aria-label="نرخ استفاده از خدمات دانشجویی">
+      <p>تعداد کل دانشجویان فعال: <strong>{numbers.format(data.eligible)}</strong></p>
+      <ul className="cc-usage">{data.services.map(({service,label,users})=>{
+        const ratio=data.eligible ? users/data.eligible : 0;
+        return <li key={service}><strong>{label}</strong>
+          <span>{numbers.format(users)} نفر · {data.eligible ? percent.format(ratio) : '—'}</span>
+          <meter aria-label={label} min={0} max={1} value={ratio}/>
+        </li>;
+      })}</ul>
+    </section>:<LoadState error={result.error} retry={result.retry}/>}
+  </div>;
+}
 
 function Overview({navigate}: {navigate:Navigate}) {
   const [range,setRange] = useState<ControlRange>('7d');
   const result = useData<{metrics:ControlMetric[];observedAt:string}>({action:'overview',range});
   return <div className="cc-stack">
-    <div className="cc-card cc-filters">
-      <label>بازهٔ گزارش به وقت تهران<select value={range} onChange={event=>setRange(event.target.value as ControlRange)}>
-        {rangeOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-      {result.value&&<p>آخرین دریافت: {times.format(new Date(result.value.observedAt))}</p>}
-      <button className="cc-button" onClick={result.retry}>تازه‌سازی</button>
-    </div>
-    {result.value ? <div className="cc-grid">{result.value.metrics.map(metric=><button className="cc-card cc-stat" key={metric.key}
+    <p>وضعیت درخواست‌ها، دیدگاه‌ها، آزمون‌ها و سرویس‌های IEAUM را مرور کنید.</p>
+    {result.value&&<p className="cc-state">آخرین دریافت: {times.format(new Date(result.value.observedAt))}</p>}
+    <RangePicker range={range} onChange={setRange} onRefresh={result.retry}/>
+    {result.value ? <div className="cc-overview-grid">{result.value.metrics.map(metric=><button className="cc-card cc-stat" key={metric.key}
       onClick={()=>navigate(metric.key as Section,metric.window==='range'?{range,...(metric.key==='comments'?{unanswered:'true'}:{})}:{})}>
       <span>{metric.label}</span><strong>{metric.value===null?'در دسترس نیست':numbers.format(metric.value)}</strong>
       <small>{metric.window==='current'?'وضعیت فعلی':'بازهٔ انتخاب‌شده'}</small></button>)}</div>
@@ -39,7 +68,7 @@ function Services({detail,navigate}: {detail:string|null;navigate:Navigate}) {
   const [channel,setChannel] = useState('');
   const sub = subprofiles.find(item=>item.id===detail);
   if(sub)return <div className="cc-stack">
-    <div className="cc-card cc-stack"><h2>{sub.name}</h2><p>{sub.detail}</p><p>{sub.source}</p>
+    <div className="cc-card cc-stack"><h2>{sub.name}</h2><LongText title={sub.name} text={sub.detail+'\n\n'+sub.source}/>
       <div className="cc-actions"><a className="cc-button" href={sub.href} target="_blank" rel="noopener noreferrer">باز کردن ↗</a>
         <button className="cc-button" onClick={()=>navigate('services')}>بازگشت به سرویس‌ها</button></div></div>
     {sub.id==='brand'&&<ServiceProbe service="brand"/>}
@@ -138,6 +167,7 @@ function Delivery({id,close}: {id:string;close:()=>void}) {
 export function DashboardPage({section,query,navigate,exports}: {section:Section;query:URLSearchParams;navigate:Navigate;exports:Export[]}) {
   switch(section) {
     case 'overview':return <Overview navigate={navigate}/>;
+    case 'usage':return <Usage/>;
     case 'services':return <Services detail={query.get('detail')} navigate={navigate}/>;
     case 'site-content':return <ContentPage/>;
     case 'comments':return <CommentsPage query={query}/>;

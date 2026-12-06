@@ -10,7 +10,9 @@ import { uniLudoBot, uniLudoLabel, uniLudoTelegramOnly } from '../portal/uniludo
 import { botReset, botSignup } from '../portal/client/utils/entry';
 import { loadPanelProfile, redeemSiteTicket, restoreFromSolver, takeSiteTicket } from '../portal/client/utils/site-session';
 import { controlCenterPath } from '../portal/control-center';
+import { jetonGrantLabel } from '../portal/jetons';
 import { checkAccess as checkControlCenterAccess } from '../management/control-center/api';
+import { ManualJetons } from './ManualJetons';
 import '../portal/client/index.css';
 import './style.css';
 
@@ -31,6 +33,7 @@ function Panel() {
   const [canManageQuizzes, setCanManageQuizzes] = useState(false);
   const [controlCenterAccount, setControlCenterAccount] = useState<Account>();
   const [checkingLiveCode, setCheckingLiveCode] = useState(false);
+  const [jetonsOpen, setJetonsOpen] = useState(false);
   const canAccessControlCenter = Boolean(account && account === controlCenterAccount);
   useEffect(() => {
     async function load() {
@@ -120,8 +123,10 @@ function Panel() {
         <h2 id="panel-admin-heading">اختصاصی مدیر</h2>
         {(canManage || canManageQuizzes) && <a href="/management/">مدیریت IEAUM</a>}
         {canAccessControlCenter && <a href={controlCenterPath}>داشبورد مدیریت جامع</a>}
+        {canAccessControlCenter && <button type="button" aria-haspopup="dialog" onClick={()=>setJetonsOpen(true)}>{jetonGrantLabel}</button>}
       </nav>
     </div>}
+    {canAccessControlCenter&&jetonsOpen&&<ManualJetons onClose={()=>setJetonsOpen(false)}/>}
     {alert && <div className="panel-alert">
       <p role="alert" style={{whiteSpace: 'pre-line'}}>{alert}
         {alert === liveCodePopupNotice && <> <a href={liveCodeUrl} target="_blank" rel="noopener noreferrer">{liveCodeLabel} ↗</a></>}
