@@ -7,3 +7,4 @@ export type ControlPage = { rows: ControlRow[]; more: boolean; total?: number; o
 export type ControlRange = 'today' | '7d' | '30d' | '90d';
 export type ControlUsage = { eligible:number; services:{service:string; label:string; users:number}[] };
 export type ControlMetric = { key: string; label: string; value: number | null; window: 'current' | 'range' };
+export type ControlActivity = { id:string; section:string; label:string; message:string; actor?:string|null; at:string };

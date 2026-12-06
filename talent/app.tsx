@@ -2,7 +2,7 @@ import {useEffect, useState, type FormEvent} from 'react';
 import {reportServiceAccess} from '../portal/service-access';
 import {createRoot} from 'react-dom/client';
 import {redeemSiteTicket, takeSiteTicket} from '../portal/client/utils/site-session';
-import {knownTitle, normalizeTopic, talentChatPrefix, talentLoginPath, talentTitle, talentTopics, talentTopicsById, topicGroups, type TopicKind} from '../portal/talent/catalog';
+import {normalizeTopic, talentChatPrefix, talentLoginPath, talentTitle, talentTopics, topicGroups, type Topic, type TopicKind} from '../portal/talent/catalog';
 import {interestLevels, learningFocus, skillLevels, type Talent, type TalentDashboard, type InterestStatus} from '../portal/talent/model';
 import './style.css';
 
@@ -29,26 +29,28 @@ async function request(action:string, input:object={}) {
     .catch(()=>{throw new TalentError('ارتباط با استعدادتو برقرار نشد. دوباره تلاش کنید.',503);});
   const result=await response.json().catch(()=>null);
   if (!response.ok || !result?.data) throw new TalentError(result?.error ?? 'استعدادتو در دسترس نیست.',response.status);
-  return result as {data:TalentDashboard;existing:boolean};
+  return result as {data:TalentDashboard;topics?:Topic[];existing:boolean};
 }
 const errorText=(error:unknown)=> error instanceof Error ? error.message : 'انجام نشد. دوباره تلاش کنید.';
 const levelLabel=(level:string)=>interestLevels.find(item=>item.id===level)?.label ?? level;
 
-function TopicEditor({mode, talent, busy, onSave, onClose}:{
-  mode:Mode; talent?:Talent; busy:boolean; onSave:(items:object[])=>void; onClose:()=>void;
+function TopicEditor({mode, talent, topics, busy, onSave, onClose}:{
+  mode:Mode; talent?:Talent; topics:Topic[]; busy:boolean; onSave:(items:object[])=>void; onClose:()=>void;
 }) {
-  const existing=talent && talentTopicsById.get(talent.topic_id);
+  const known=talent && topics.find(topic=>topic.id===talent.topic_id);
+  const existing:Selection|undefined=talent ? {key:talent.topic_id,title:talent.title,
+    kind:known?.kind??(talent.topic_id.startsWith('skill:')?'skill':'course'),topic:known?.id} : undefined;
   const [kind,setKind]=useState<TopicKind>(existing?.kind ?? 'course');
   const [category,setCategory]=useState('');
   const [filter,setFilter]=useState('');
   const [manual,setManual]=useState(false);
   const [title,setTitle]=useState('');
   const [error,setError]=useState('');
-  const [selection,select]=useState<Selection[]>(existing ? [{key:existing.id,title:existing.title,kind:existing.kind,topic:existing.id}] : []);
+  const [selection,select]=useState<Selection[]>(existing ? [existing] : []);
   const [details,setDetails]=useState<Record<string,Fields>>(talent ? {[talent.topic_id]:{...empty,...talent.details,duration:String(talent.details.duration)}} : {});
   const [editing,setEditing]=useState(Boolean(existing));
   const search=normalizeTopic(filter);
-  const visible=talentTopics.filter(topic=>topic.kind===kind && (!category || topic.category===category)
+  const visible=topics.filter(topic=>topic.kind===kind && (!category || topic.category===category)
     && (!search || normalizeTopic(topic.title).includes(search)));
   const heading=talent ? 'ویرایش استعداد' : mode==='save' ? 'ثبت استعداد' : 'ثبت علاقه';
 
@@ -96,20 +98,21 @@ function TopicEditor({mode, talent, busy, onSave, onClose}:{
           else select(previous=>previous.filter(item=>item.key!==topic.id));
         }} /> {topic.title}</label></li>;
       })}</ul> : <p>موضوعی با این جست‌وجو پیدا نشد.</p>}
-      {mode==='interest' && <>
+      <>
         <button type="button" className="button secondary" aria-expanded={manual} onClick={()=>setManual(!manual)}>موضوعم در فهرست نیست</button>
         {manual && <form className="talent-manual" onSubmit={event=>{
           event.preventDefault();
           const custom=title.trim();
           const key=normalizeTopic(custom);
           if (!/[\p{L}\p{N}]/u.test(key)) {setError('عنوان درس یا مهارت را وارد کنید.');return;}
-          const known=knownTitle(custom,kind);
+          const matches=topics.filter(topic=>topic.kind===kind && normalizeTopic(topic.title)===key);
+          const known=matches.length===1 ? matches[0] : undefined;
           if (add(known ? {key:known.id,title:known.title,kind,topic:known.id} : {key:'manual:'+kind+':'+key,title:custom,kind})) setTitle('');
         }}>
           <label>عنوان {kind==='course'?'درس یا موضوع درسی':'مهارت یا موضوع دیگر'}<input value={title} required maxLength={120} onChange={event=>setTitle(event.target.value)} /></label>
           <button type="submit" className="button secondary">افزودن به انتخاب‌ها</button>
         </form>}
-      </>}
+      </>
       <h3>موضوع‌های انتخاب‌شده</h3>
       {selection.length ? <ul className="talent-selected">{selection.map(item=><li key={item.key}>
         <button type="button" className="button secondary" aria-label={'حذف '+item.title} onClick={()=>select(previous=>previous.filter(pick=>pick.key!==item.key))}>{item.title} ×</button>
@@ -145,7 +148,7 @@ function TopicEditor({mode, talent, busy, onSave, onClose}:{
               {learningFocus.map(focus=><option key={focus.id} value={focus.id}>{focus.label}</option>)}
             </select></label>
             <label>هدف یادگیری<input required maxLength={160} value={fields.goal} onChange={event=>set('goal',event.target.value)} /></label>
-            <label>توضیح نیاز<textarea required rows={3} maxLength={600} value={fields.need} onChange={event=>set('need',event.target.value)} /></label>
+            <label>توضیح نیاز (اختیاری)<textarea rows={3} maxLength={600} value={fields.need} onChange={event=>set('need',event.target.value)} /></label>
             <label>زمان یا شیوهٔ هماهنگی ترجیحی<input required maxLength={220} value={fields.preference} onChange={event=>set('preference',event.target.value)} /></label>
           </>}
         </fieldset>;
@@ -161,6 +164,7 @@ function TopicEditor({mode, talent, busy, onSave, onClose}:{
 
 function App() {
   const [data,setData]=useState<TalentDashboard>();
+  const [customTopics,setCustomTopics]=useState<Topic[]>([]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [status,setStatus]=useState('');
@@ -171,7 +175,9 @@ function App() {
     let ticketError:unknown;
     if (initialize && ticket) try {await redeemSiteTicket(ticket);} catch (failure) {ticketError=failure;}
     try {
-      setData((await request('get')).data);
+      const result=await request('get');
+      setData(result.data);
+      setCustomTopics(result.topics??[]);
       if (initialize) reportServiceAccess('talent');
     }
     catch (failure) {
@@ -188,6 +194,7 @@ function App() {
     try {
       const result=await request(action,input);
       setData(result.data);
+      setCustomTopics(result.topics??[]);
       setEditor(undefined);
       setStatus(result.existing?'برای این موضوع از قبل درخواست ثبت کرده‌اید.':notice);
     } catch (failure) {
@@ -211,7 +218,7 @@ function App() {
     </section>
     {error && <p role="alert" className="talent-card talent-error">{error}</p>}
     {status && <p role="status" className="talent-card">{status}</p>}
-    {data && (editor ? <TopicEditor key={editor.mode+':'+(editor.talent?.topic_id ?? 'new')} {...editor} busy={busy}
+    {data && (editor ? <TopicEditor key={editor.mode+':'+(editor.talent?.topic_id ?? 'new')} {...editor} topics={[...talentTopics,...customTopics]} busy={busy}
       onClose={()=>{setEditor(undefined);setError('');}}
       onSave={items=>void change(editor.mode,{items},editor.mode==='save'?'استعدادها در سابقهٔ خصوصی شما ذخیره شدند.':'درخواست یادگیری ثبت شد. وضعیت آن را در این صفحه پیگیری کنید.')} /> : <>
       <section className="talent-card">

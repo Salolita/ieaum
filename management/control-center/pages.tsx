@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ControlMetric, ControlRange, ControlUsage } from '../../portal/control-center';
+import type { ControlActivity, ControlMetric, ControlRange, ControlUsage } from '../../portal/control-center';
 import { QuizPanel } from '../../portal/client/components/QuizPanel';
 import { api, errorMessage } from './api';
 import { ContentPage } from './content';
@@ -51,7 +51,7 @@ function Overview({navigate}: {navigate:Navigate}) {
     {result.value&&<p className="cc-state">آخرین دریافت: {times.format(new Date(result.value.observedAt))}</p>}
     <RangePicker range={range} onChange={setRange} onRefresh={result.retry}/>
     {result.value ? <div className="cc-overview-grid">{result.value.metrics.map(metric=><button className="cc-card cc-stat" key={metric.key}
-      onClick={()=>navigate(metric.key as Section,metric.window==='range'?{range,...(metric.key==='comments'?{unanswered:'true'}:{})}:{})}>
+      onClick={()=>navigate((metric.key==='telegram-inactive'?'telegram':metric.key) as Section,metric.window==='range'?{range,...(metric.key==='comments'?{unanswered:'true'}:{})}:{})}>
       <span>{metric.label}</span><strong>{metric.value===null?'در دسترس نیست':numbers.format(metric.value)}</strong>
       <small>{metric.window==='current'?'وضعیت فعلی':'بازهٔ انتخاب‌شده'}</small></button>)}</div>
       : <LoadState error={result.error} retry={result.retry}/>}
@@ -60,7 +60,32 @@ function Overview({navigate}: {navigate:Navigate}) {
       <button className="cc-button" onClick={()=>navigate('reports')}>گزارش‌ها و خروجی‌ها</button>
       <button className="cc-button" onClick={()=>navigate('health')}>بررسی سلامت سرویس‌ها</button></div>
     </div>
+    <RecentActivities range={range}/>
   </div>;
+}
+
+function RecentActivities({range}:{range:ControlRange}) {
+  const result=useData<{events:ControlActivity[];partial:boolean}>({action:'overview:activities',range});
+  const data=result.value;
+  return <section className="cc-card cc-activity" aria-labelledby="cc-activity-heading">
+    <header>
+      <div><h2 id="cc-activity-heading">آخرین فعالیت‌های مرتبط در بازه</h2><small>مطابق بازهٔ انتخابی، به وقت تهران</small></div>
+      {data&&<small>{numbers.format(data.events.length)} رویداد</small>}
+    </header>
+    {!data?<LoadState error={result.error} retry={result.retry}/>:<>
+      {data.events.length>0?<ul>
+        {data.events.map(event=><li key={event.id}>
+          <div className="cc-activity-entry">
+            <a href={path(event.section as Section,{range})}>{event.label}</a>
+            <div><LongText title={event.label} text={event.message}/></div>
+            {event.actor&&<small>عامل: {event.actor}</small>}
+          </div>
+          <time dateTime={event.at}>{times.format(new Date(event.at))}</time>
+        </li>)}
+      </ul>:<p className="cc-notice">رویدادی برای نمایش در این بازه ثبت نشده است.</p>}
+      {data.partial&&<Notice>بخشی از منابع گزارش در دسترس نبود.</Notice>}
+    </>}
+  </section>;
 }
 
 function Services({detail,navigate}: {detail:string|null;navigate:Navigate}) {
