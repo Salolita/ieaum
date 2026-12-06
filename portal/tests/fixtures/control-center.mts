@@ -69,6 +69,7 @@ export function controlCenterFixture(origin = 'https://ieaum.ir') {
       portal_required_channels:[{chat_id:'-100900000001',title:'کانال آزمایشی',enabled:true}],
       portal_announcements:[{id:id(15),state:'sent',expires_at:at}], portal_announcement_status:[{delivered:1,failed:0,remaining:0}],
       portal_week_schedule:[{anchor:'2026-12-05',odd:true}],
+      portal_bot_contacts:[{chat_id:'80000001',active:false,observed_at:'2026-12-06T09:05:00Z'}],
     };
     if(Object.hasOwn(rows,table))return Response.json(rows[table]);
     throw Error('Missing fixture for '+table);

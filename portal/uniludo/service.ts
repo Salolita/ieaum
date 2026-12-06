@@ -9,7 +9,7 @@ export const turnTimeoutMs = 10_000;
 export const pawnStepMs = 60;
 
 export interface RankedMatch { id: string; revision: number; state: MatchState }
-export interface RankingRow { rank: number; name: string; points: number; games: number; wins: number; mine: boolean; manualPoints?: number }
+export interface RankingRow { rank: number; name: string; points: number; games: number; wins: number; mine: boolean; manualPoints?: number; manualAdded?:number; manualRemoved?:number }
 export type RankingSort = 'points' | 'wins' | 'games';
 export type RoomMode = 'casual' | 'ranked';
 export interface RoomSummary {

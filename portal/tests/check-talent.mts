@@ -5,6 +5,7 @@ import account from '../api/erae-session.ts';
 import portal from '../api/portal.ts';
 import {deliverWeekNotices} from '../server/bot-services.ts';
 import {digest} from '../server/portal-store.ts';
+import {ownerTelegram} from '../server/presence.ts';
 import {courses} from '../andaz-courses.ts';
 import {normalizeTopic, talentTopicsById, talentTopics} from '../talent/catalog.ts';
 
@@ -77,6 +78,8 @@ try {
     if (person!==learner) await db.query('insert into portal_bot_contacts values($1,true,now())',[person.chat]);
   }
   await db.exec(await migration('202611290001_talent.sql'));
+  for (const file of ['202611280001_uniludo_ranked.sql','202612070001_service_usage_and_jetons.sql','202612070002_talent_topics_and_jeton_debits.sql'])
+    await db.exec(await migration(file));
   await db.exec('set role service_role');
 
   const fixtureFetch:typeof fetch=async (url,options)=>{
@@ -107,13 +110,14 @@ try {
           [body.p_chat,body.p_active,body.p_observed]);
         return Response.json(null);
       }
-      assert.match(name,/^portal_(talent_\w+|open_session|rate_limit)$/);
+      assert.match(name,/^portal_(talent_\w+|add_talent_topic|open_session|rate_limit)$/);
       const args=Object.values(body).map(value=>value && typeof value==='object'?JSON.stringify(value):value);
       const placeholders=args.map((_,index)=>'$'+(index+1)).join(',');
       const {rows}=await db.query<{value:unknown}>(rpcRows.has(name)?`select * from ${name}(${placeholders})`:`select ${name}(${placeholders}) as value`,args);
       return Response.json(rpcRows.has(name)?rows:rows[0].value ?? null);
     }
     if (name==='portal_required_channels') return Response.json([]);
+    if (name==='portal_talent_custom_topics') return Response.json((await db.query('select id,title,kind,category from portal_talent_custom_topics')).rows);
     if (options?.method==='POST') {
       if (name==='portal_tickets') await db.query('insert into portal_tickets(token_hash,profile_id,telegram_id,expires_at) values($1,$2,$3,$4)',
         [body.token_hash,body.profile_id,body.telegram_id,body.expires_at]);
@@ -276,6 +280,34 @@ try {
   await worker();
   assert.equal(offers().length,after);
   assert.equal((await db.query("select count(*)::int as count from portal_talent_deliveries where state='uncertain'")).rows[0].count,1);
+  const manualTitle='مدل‌سازی زنجیره';
+  const manualRecord=record('',{kind:'skill',title:manualTitle});
+  const manualInterest=interest(undefined,{kind:'skill',title:manualTitle,need:undefined});
+  assert.equal((await talent(mentor,'save',{items:[manualRecord]})).status,200);
+  const saved=(await board(mentor)).talents.find(item=>item.title===manualTitle);
+  assert.match(saved.topic_id,/^skill:custom-/);
+  assert.equal((await talent(mentor,'save',{items:[{...manualRecord,duration:12}]})).status,200);
+  assert.equal((await board(mentor)).talents.find(item=>item.topic_id===saved.topic_id).details.duration,12);
+  assert.equal((await talent(learner,'interest',{items:[manualInterest]})).status,200);
+  const pending=(await board(learner)).interests.find(item=>item.title===manualTitle);
+  assert.equal(pending.details.need,'');
+  assert.equal(pending.status,'unlisted');
+  await db.query('update portal_profiles set telegram_id=$1 where id=$2',[ownerTelegram,teacher.id]);
+  function addTopic(who:typeof mentor,title:string) {
+    return account.fetch(new Request(origin+'/api/account?controlCenter=1',{
+      method:'POST',headers:{'content-type':'application/json',origin,Cookie:'__Host-ieaum='+who.session},
+      body:JSON.stringify({action:'talent:topic-add',kind:'skill',category:'engineering',title}),
+    }));
+  }
+  assert.equal((await addTopic(mentor,manualTitle)).status,403);
+  assert.equal((await addTopic(teacher,manualTitle)).status,200);
+  assert.equal((await addTopic(teacher,'مدلسازی  زنجيره')).status,409);
+  const catalog=await (await talent(mentor,'get')).json();
+  assert.ok(catalog.topics.some(topic=>topic.id===saved.topic_id));
+  assert.notEqual((await board(learner)).interests.find(item=>item.id===pending.id).status,'unlisted');
+  assert.equal((await talent(learner,'interest',{items:[{...manualInterest,topic:saved.topic_id}]})).status,200);
+  assert.equal((await board(learner)).interests.filter(item=>item.title===manualTitle).length,1);
+  assert.equal((await talent(mentor,'remove',{id:saved.topic_id})).status,200);
   console.log('Talent: catalog, private student data, ticket, unlinked and late matching, retries, reject/cancel, concurrent acceptance and explicit bot relay verified.');
 } finally {
   await db.close();

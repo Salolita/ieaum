@@ -15,6 +15,7 @@ import { loadContactContent, saveContactContent } from './site-contacts.js';
 import { moderatePresentation } from './site-management.js';
 import { grantJetons } from './manual-jetons.js';
 import { telegram } from './telegram-delivery.js';
+import { addTalentTopic, publishedTalentTopics } from './talent-store.js';
 
 const quizActions = new Set([
   'quiz:list','quiz:create','quiz:update','quiz:publish','quiz:close','quiz:reset','quiz:delete','quiz:delete-draft',
@@ -76,11 +77,13 @@ async function perform(profile: Profile, body: Record<string, unknown>): Promise
       await limit('control-center-jeton-search:'+profile.id,40);
       return reply(await data.jetonRecipients(body.search));
     case 'jetons:grant':
+    case 'jetons:debit':
       if (typeof body.requestId !== 'string' || !uuidPattern.test(body.requestId)) {
         throw new PortalError(422,'شناسهٔ درخواست معتبر نیست.');
       }
-      return reply(await grantJetons(ownerTelegram,data.requireId(body),body.amount,'site',body.requestId));
+      return reply(await grantJetons(ownerTelegram,data.requireId(body),body.amount,'site',body.requestId,action==='jetons:debit'?'remove':'add'));
     case 'overview': return reply(await data.overview(body.range));
+    case 'overview:activities': return reply(await data.recentActivities(body.range));
     case 'home:read': return reply({ content:await loadHomeContent() });
     case 'home:save': return saveHomeContent(profile.id, body.content);
     case 'contacts:read': return reply({ content:await loadContactContent() });
@@ -131,6 +134,11 @@ async function perform(profile: Profile, body: Record<string, unknown>): Promise
       await limit('site-andaz-report:' + profile.id,100);
       return andazReport(body,true);
     case 'talent': return reply(await data.talent(body));
+    case 'talent:topics': return reply({topics:await publishedTalentTopics()});
+    case 'talent:topic-add':
+      await limit('control-center-talent-topics:'+profile.id,24);
+      await addTalentTopic(body);
+      return reply({ok:true});
     case 'notes:read': {
       const url = await readNotesLink();
       return reply({ configured:Boolean(url), privateInvite:Boolean(url && /t\.me\/(?:\+|joinchat\/)/.test(url)) });

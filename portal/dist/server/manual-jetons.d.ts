@@ -1,5 +1,6 @@
+import { type JetonOperation } from '../jetons.js';
 import type { ReviewCallback } from './account-review.js';
-export declare function grantJetons(chat: string, id: string, amount: unknown, source: 'site' | 'telegram', requestId: string): Promise<{
+export declare function grantJetons(chat: string, id: string, amount: unknown, source: 'site' | 'telegram', requestId: string, operation?: JetonOperation): Promise<{
     amount: number;
     repeated: boolean;
 }>;

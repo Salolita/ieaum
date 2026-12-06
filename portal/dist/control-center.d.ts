@@ -27,3 +27,11 @@ export type ControlMetric = {
     value: number | null;
     window: 'current' | 'range';
 };
+export type ControlActivity = {
+    id: string;
+    section: string;
+    label: string;
+    message: string;
+    actor?: string | null;
+    at: string;
+};

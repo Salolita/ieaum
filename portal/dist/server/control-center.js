@@ -15,6 +15,7 @@ import { loadContactContent, saveContactContent } from "./site-contacts.js";
 import { moderatePresentation } from "./site-management.js";
 import { grantJetons } from "./manual-jetons.js";
 import { telegram } from "./telegram-delivery.js";
+import { addTalentTopic, publishedTalentTopics } from "./talent-store.js";
 const quizActions = /* @__PURE__ */ new Set([
   "quiz:list",
   "quiz:create",
@@ -80,12 +81,15 @@ async function perform(profile, body) {
       await limit("control-center-jeton-search:" + profile.id, 40);
       return reply(await data.jetonRecipients(body.search));
     case "jetons:grant":
+    case "jetons:debit":
       if (typeof body.requestId !== "string" || !uuidPattern.test(body.requestId)) {
         throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647\u0654 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
       }
-      return reply(await grantJetons(ownerTelegram, data.requireId(body), body.amount, "site", body.requestId));
+      return reply(await grantJetons(ownerTelegram, data.requireId(body), body.amount, "site", body.requestId, action === "jetons:debit" ? "remove" : "add"));
     case "overview":
       return reply(await data.overview(body.range));
+    case "overview:activities":
+      return reply(await data.recentActivities(body.range));
     case "home:read":
       return reply({ content: await loadHomeContent() });
     case "home:save":
@@ -151,6 +155,12 @@ async function perform(profile, body) {
       return andazReport(body, true);
     case "talent":
       return reply(await data.talent(body));
+    case "talent:topics":
+      return reply({ topics: await publishedTalentTopics() });
+    case "talent:topic-add":
+      await limit("control-center-talent-topics:" + profile.id, 24);
+      await addTalentTopic(body);
+      return reply({ ok: true });
     case "notes:read": {
       const url = await readNotesLink();
       return reply({ configured: Boolean(url), privateInvite: Boolean(url && /t\.me\/(?:\+|joinchat\/)/.test(url)) });

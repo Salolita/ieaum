@@ -1,4 +1,4 @@
-import { type ControlMetric, type ControlPage, type ControlRange, type ControlRow, type ControlUsage } from '../control-center.js';
+import { type ControlActivity, type ControlMetric, type ControlPage, type ControlRange, type ControlRow, type ControlUsage } from '../control-center.js';
 import { availableRoom } from './erae-owner.js';
 import { currentWeek } from './bot-services.js';
 import { liveCodeUrl } from '../live-code.js';
@@ -202,13 +202,46 @@ export async function overview(range: unknown) {
     {key:'comments',label:'دیدگاه بی‌پاسخ در بازه',window:'range',job:count('portal_site_comments',{select:'id',...date,admin_reply:'is.null'})},
     {key:'quizzes',label:'آزمون منتشرشده با مهلت باز',window:'current',job:count('portal_quizzes',{select:'id',published:'eq.true',or:`(deadline_at.is.null,deadline_at.gt.${new Date().toISOString()})`})},
     {key:'talent',label:'درخواست استعدادتو ثبت‌شده در بازه',window:'range',job:count('portal_talent_requests',{select:'id',...date})},
-    {key:'telegram',label:'مخاطب فعال ربات',window:'current',job:count('portal_bot_contacts',{select:'chat_id',active:'eq.true'})},
+    {key:'telegram',label:'تعداد مخاطبان فعال ربات',window:'current',job:count('portal_bot_contacts',{select:'chat_id',active:'eq.true'})},
+    {key:'telegram-inactive',label:'تعداد مخاطبان غیرفعال ربات',window:'current',job:count('portal_bot_contacts',{select:'chat_id',active:'eq.false'})},
   ] as const;
   const results = await Promise.allSettled(definitions.map(item => item.job));
   const metrics: ControlMetric[] = definitions.map(({key,label,window},i) => ({
     key,label,window,value:results[i].status==='fulfilled' ? results[i].value : null,
   }));
   return { metrics, observedAt:new Date().toISOString() };
+}
+
+export async function recentActivities(range:unknown) {
+  const limit='12';
+  const date=rangeFilter(range,'created_at');
+  const sourceResults=await Promise.allSettled([
+    query<Pick<ProfileRow,'id'|'role'|'first_name'|'last_name'|'requested_at'>[]>('portal_profiles',{
+      select:'id,role,first_name,last_name,requested_at',...rangeFilter(range,'requested_at'),order:'requested_at.desc,id.desc',limit,
+    }).then(rows=>rows.map(row=>({id:'membership:'+row.id,section:'account-reviews',label:'درخواست‌های عضویت',
+      message:'ثبت درخواست حساب '+roles[row.role], actor:fullName(row), at:row.requested_at}))),
+    query<{id:string;visibility:string;author_name:string;created_at:string}[]>('portal_site_comments',{
+      select:'id,visibility,author_name,created_at',...date,order:'created_at.desc,id.desc',limit,
+    }).then(rows=>rows.map(row=>({id:'comment:'+row.id,section:'comments',label:'دیدگاه‌ها',
+      message:row.visibility==='private'?'ثبت دیدگاه خصوصی':'ثبت دیدگاه عمومی', actor:row.author_name,at:row.created_at}))),
+    query<{id:string;title:string;owner:Pick<ProfileRow,'first_name'|'last_name'>|null;created_at:string}[]>('portal_quizzes',{
+      select:'id,title,owner:portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name),created_at',
+      ...date,order:'created_at.desc,id.desc',limit,
+    }).then(rows=>rows.map(row=>({id:'quiz:'+row.id,section:'quizzes',label:'مدیریت آزمون‌ها',
+      message:'ساخت آزمون «'+row.title+'»',actor:fullName(row.owner),at:row.created_at}))),
+    query<{id:string;title:string;created_at:string}[]>('portal_talent_requests',{
+      select:'id,title,created_at',...date,order:'created_at.desc,id.desc',limit,
+    }).then(rows=>rows.map(row=>({id:'talent:'+row.id,section:'talent',label:'استعدادتو',
+      message:'ثبت درخواست یادگیری «'+row.title+'»',at:row.created_at}))),
+    query<{chat_id:string;observed_at:string}[]>('portal_bot_contacts',{
+      select:'chat_id,observed_at',...rangeFilter(range,'observed_at'),
+      active:'eq.false',order:'observed_at.desc,chat_id.desc',limit,
+    }).then(rows=>rows.map(row=>({id:'bot:'+digest(row.chat_id),section:'telegram',label:'ربات تلگرام',
+      message:'غیرفعال‌شدن مخاطب ربات ثبت شد',at:row.observed_at}))),
+  ]);
+  const events:ControlActivity[]=sourceResults.flatMap(source=>source.status==='fulfilled'?source.value:[]);
+  events.sort((left,right)=>Date.parse(right.at)-Date.parse(left.at)||left.id.localeCompare(right.id));
+  return {events:events.slice(0,Number(limit)),partial:sourceResults.some(source=>source.status==='rejected')};
 }
 
 export async function telegramStatus() {

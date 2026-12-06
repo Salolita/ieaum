@@ -270,7 +270,8 @@ async function overview(range) {
     { key: "comments", label: "\u062F\u06CC\u062F\u06AF\u0627\u0647 \u0628\u06CC\u200C\u067E\u0627\u0633\u062E \u062F\u0631 \u0628\u0627\u0632\u0647", window: "range", job: count("portal_site_comments", { select: "id", ...date, admin_reply: "is.null" }) },
     { key: "quizzes", label: "\u0622\u0632\u0645\u0648\u0646 \u0645\u0646\u062A\u0634\u0631\u0634\u062F\u0647 \u0628\u0627 \u0645\u0647\u0644\u062A \u0628\u0627\u0632", window: "current", job: count("portal_quizzes", { select: "id", published: "eq.true", or: `(deadline_at.is.null,deadline_at.gt.${(/* @__PURE__ */ new Date()).toISOString()})` }) },
     { key: "talent", label: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0627\u0633\u062A\u0639\u062F\u0627\u062F\u062A\u0648 \u062B\u0628\u062A\u200C\u0634\u062F\u0647 \u062F\u0631 \u0628\u0627\u0632\u0647", window: "range", job: count("portal_talent_requests", { select: "id", ...date }) },
-    { key: "telegram", label: "\u0645\u062E\u0627\u0637\u0628 \u0641\u0639\u0627\u0644 \u0631\u0628\u0627\u062A", window: "current", job: count("portal_bot_contacts", { select: "chat_id", active: "eq.true" }) }
+    { key: "telegram", label: "\u062A\u0639\u062F\u0627\u062F \u0645\u062E\u0627\u0637\u0628\u0627\u0646 \u0641\u0639\u0627\u0644 \u0631\u0628\u0627\u062A", window: "current", job: count("portal_bot_contacts", { select: "chat_id", active: "eq.true" }) },
+    { key: "telegram-inactive", label: "\u062A\u0639\u062F\u0627\u062F \u0645\u062E\u0627\u0637\u0628\u0627\u0646 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0631\u0628\u0627\u062A", window: "current", job: count("portal_bot_contacts", { select: "chat_id", active: "eq.false" }) }
   ];
   const results = await Promise.allSettled(definitions.map((item) => item.job));
   const metrics = definitions.map(({ key, label: label2, window }, i) => ({
@@ -280,6 +281,79 @@ async function overview(range) {
     value: results[i].status === "fulfilled" ? results[i].value : null
   }));
   return { metrics, observedAt: (/* @__PURE__ */ new Date()).toISOString() };
+}
+async function recentActivities(range) {
+  const limit = "12";
+  const date = rangeFilter(range, "created_at");
+  const sourceResults = await Promise.allSettled([
+    query("portal_profiles", {
+      select: "id,role,first_name,last_name,requested_at",
+      ...rangeFilter(range, "requested_at"),
+      order: "requested_at.desc,id.desc",
+      limit
+    }).then((rows) => rows.map((row) => ({
+      id: "membership:" + row.id,
+      section: "account-reviews",
+      label: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627\u06CC \u0639\u0636\u0648\u06CC\u062A",
+      message: "\u062B\u0628\u062A \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062D\u0633\u0627\u0628 " + roles[row.role],
+      actor: fullName(row),
+      at: row.requested_at
+    }))),
+    query("portal_site_comments", {
+      select: "id,visibility,author_name,created_at",
+      ...date,
+      order: "created_at.desc,id.desc",
+      limit
+    }).then((rows) => rows.map((row) => ({
+      id: "comment:" + row.id,
+      section: "comments",
+      label: "\u062F\u06CC\u062F\u06AF\u0627\u0647\u200C\u0647\u0627",
+      message: row.visibility === "private" ? "\u062B\u0628\u062A \u062F\u06CC\u062F\u06AF\u0627\u0647 \u062E\u0635\u0648\u0635\u06CC" : "\u062B\u0628\u062A \u062F\u06CC\u062F\u06AF\u0627\u0647 \u0639\u0645\u0648\u0645\u06CC",
+      actor: row.author_name,
+      at: row.created_at
+    }))),
+    query("portal_quizzes", {
+      select: "id,title,owner:portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name),created_at",
+      ...date,
+      order: "created_at.desc,id.desc",
+      limit
+    }).then((rows) => rows.map((row) => ({
+      id: "quiz:" + row.id,
+      section: "quizzes",
+      label: "\u0645\u062F\u06CC\u0631\u06CC\u062A \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627",
+      message: "\u0633\u0627\u062E\u062A \u0622\u0632\u0645\u0648\u0646 \xAB" + row.title + "\xBB",
+      actor: fullName(row.owner),
+      at: row.created_at
+    }))),
+    query("portal_talent_requests", {
+      select: "id,title,created_at",
+      ...date,
+      order: "created_at.desc,id.desc",
+      limit
+    }).then((rows) => rows.map((row) => ({
+      id: "talent:" + row.id,
+      section: "talent",
+      label: "\u0627\u0633\u062A\u0639\u062F\u0627\u062F\u062A\u0648",
+      message: "\u062B\u0628\u062A \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u06CC\u0627\u062F\u06AF\u06CC\u0631\u06CC \xAB" + row.title + "\xBB",
+      at: row.created_at
+    }))),
+    query("portal_bot_contacts", {
+      select: "chat_id,observed_at",
+      ...rangeFilter(range, "observed_at"),
+      active: "eq.false",
+      order: "observed_at.desc,chat_id.desc",
+      limit
+    }).then((rows) => rows.map((row) => ({
+      id: "bot:" + digest(row.chat_id),
+      section: "telegram",
+      label: "\u0631\u0628\u0627\u062A \u062A\u0644\u06AF\u0631\u0627\u0645",
+      message: "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644\u200C\u0634\u062F\u0646 \u0645\u062E\u0627\u0637\u0628 \u0631\u0628\u0627\u062A \u062B\u0628\u062A \u0634\u062F",
+      at: row.observed_at
+    })))
+  ]);
+  const events = sourceResults.flatMap((source) => source.status === "fulfilled" ? source.value : []);
+  events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || left.id.localeCompare(right.id));
+  return { events: events.slice(0, Number(limit)), partial: sourceResults.some((source) => source.status === "rejected") };
 }
 async function telegramStatus() {
   const results = await Promise.allSettled([
@@ -352,6 +426,7 @@ export {
   menchakResults,
   overview,
   presentations,
+  recentActivities,
   requireId,
   serviceHealth,
   serviceUsage,

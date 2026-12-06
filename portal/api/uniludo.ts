@@ -93,9 +93,12 @@ export default {
       if (action === 'ranking') {
         const sort = body.sort === 'wins' || body.sort === 'games' ? body.sort : 'points';
         const parameters = {p_profile: profileId, p_sort: sort};
-        const ranking = await rpc<RankingRow[]>('portal_uniludo_leaderboard_with_grants', parameters).catch((error) => {
+        const ranking = await rpc<RankingRow[]>('portal_uniludo_leaderboard_with_adjustments', parameters).catch((error) => {
           if (!(error instanceof MissingFunctionError)) throw error;
-          return rpc<RankingRow[]>('portal_uniludo_leaderboard',parameters);
+          return rpc<RankingRow[]>('portal_uniludo_leaderboard_with_grants',parameters).catch((failure) => {
+            if (!(failure instanceof MissingFunctionError)) throw failure;
+            return rpc<RankingRow[]>('portal_uniludo_leaderboard',parameters);
+          });
         });
         return reply({ranking: body.sort === undefined ? ranking.map(row => ({...row, username:row.name})) : ranking});
       }

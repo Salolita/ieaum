@@ -25,7 +25,8 @@ try {
   assert.equal((await invoke('expired')).status,401);
   for (const role of ['student','teacher','detached','inactive']) {
     assert.equal((await invoke(role)).status,403);
-    for (const action of ['accounts','andaz:report','comment:delete','health','dashboard:entered','usage','jetons:recipients','jetons:grant']) {
+    for (const action of ['accounts','andaz:report','comment:delete','health','dashboard:entered','usage','jetons:recipients','jetons:grant',
+      'jetons:debit','talent:topic-add','overview:activities']) {
       assert.equal((await invoke(role,{action,format:'passed'},origin,true)).status,403);
     }
   }
@@ -35,7 +36,15 @@ try {
   assert.equal((await invoke(null,{action:'jetons:grant',amount:50})).status,401);
   assert.equal((await invoke('owner',{action:'jetons:grant',id:fixtureIds.room,requestId:fixtureIds.room,amount:6})).status,422);
   assert.equal((await invoke('owner',{action:'usage',range:'constructor'})).status,422);
-  assert.equal((await ok({action:'overview',range:'7d'})).metrics.length,5);
+  const overview=await ok({action:'overview',range:'7d'});
+  assert.equal(overview.metrics.length,6);
+  assert.ok(overview.metrics.some(metric=>metric.key==='telegram-inactive'));
+  assert.equal((await invoke('owner',{action:'overview:activities',range:'constructor'})).status,422);
+  const activity=await ok({action:'overview:activities',range:'7d'});
+  assert.equal(activity.partial,false);
+  assert.equal(activity.events[0].section,'telegram');
+  assert.ok(activity.events.some(event=>event.section==='comments'&&event.message==='ثبت دیدگاه خصوصی'));
+  assert.equal(JSON.stringify(activity).includes('80000001'),false);
   assert.match(fixture.requests.find(item=>item.table==='portal_talent_requests'&&item.method==='HEAD')?.filters.get('and')??'',/T00:00:00\+03:30/);
   assert.equal((await ok({action:'home:read'})).content.heroTitle,'عنوان از پایگاه آزمایشی');
   assert.ok((await ok({action:'contacts:read'})).content.groups.length>0);
@@ -112,6 +121,8 @@ try {
   await db.exec('grant all on public.portal_uniludo_rooms to service_role');
   await db.exec(await readFile(new URL('../supabase/migrations/202612060001_control_center_menchak_read.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/202612070001_service_usage_and_jetons.sql',import.meta.url),'utf8'));
+  await db.exec('create table public.portal_talent_requests(topic_key text, topic_id text, state text)');
+  await db.exec(await readFile(new URL('../supabase/migrations/202612070002_talent_topics_and_jeton_debits.sql',import.meta.url),'utf8'));
   const first='00000000-0000-4000-8000-000000000001';
   const second='00000000-0000-4000-8000-000000000002';
   const inactive='00000000-0000-4000-8000-000000000003';
@@ -134,6 +145,14 @@ try {
   const leaderboard=await db.query("select name,points,\"manualPoints\",games,mine from public.portal_uniludo_leaderboard_with_grants($1,'points')",[second]);
   assert.deepEqual(leaderboard.rows,[{name:'B',points:0,manualPoints:55,games:0,mine:true},{name:'A',points:15,manualPoints:0,games:2,mine:false}]);
   assert.deepEqual((await db.query("select name,points from public.portal_uniludo_leaderboard($1,'points')",[second])).rows,[{name:'A',points:15}]);
+  const debit=(id:string,amount:number,key:string)=>
+    db.query("select public.portal_uniludo_debit_jetons($1,'100','site',$2,$3) as status",[id,key,amount]);
+  assert.deepEqual((await debit(second,45,'debit')).rows,[{status:'removed'}]);
+  assert.deepEqual((await debit(second,45,'debit')).rows,[{status:'already-removed'}]);
+  assert.deepEqual((await debit(second,5,'debit')).rows,[{status:'conflict'}]);
+  assert.deepEqual((await debit(second,15,'too-much')).rows,[{status:'insufficient'}]);
+  const adjusted=await db.query("select name,points,\"manualAdded\",\"manualRemoved\" from public.portal_uniludo_leaderboard_with_adjustments($1,'points')",[second]);
+  assert.deepEqual(adjusted.rows,[{name:'A',points:15,manualAdded:0,manualRemoved:0},{name:'B',points:0,manualAdded:55,manualRemoved:45}]);
   await db.query('select id,title,mode,status,capacity,touched_at,player_count from public.portal_control_center_menchak_rooms');
   await db.query('select room_id,title,points,completed_at from public.portal_control_center_menchak_results');
   await db.query('select state from public.portal_uniludo_rooms');
@@ -150,6 +169,7 @@ try {
     await assert.rejects(db.query('select public.portal_student_service_usage(7)'),{code:'42501'});
     await assert.rejects(db.query('select amount from public.portal_uniludo_jeton_grants'),{code:'42501'});
     await assert.rejects(db.query("select public.portal_uniludo_grant_jetons($1,'100','site','forbidden',5)",[second]),{code:'42501'});
+    await assert.rejects(db.query("select public.portal_uniludo_debit_jetons($1,'100','site','forbidden',5)",[second]),{code:'42501'});
   }
   console.log('Control Center: local PostgreSQL verified narrow read-only Menchak grants and legacy RPC migrations.');
 } finally { await db.close(); }

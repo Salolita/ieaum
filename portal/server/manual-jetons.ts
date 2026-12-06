@@ -1,4 +1,4 @@
-import { validJetonAmount, jetonAmountError, jetonGrantLabel } from '../jetons.js';
+import { validJetonAmount, jetonAmountError, jetonGrantLabel, jetonOperations, type JetonOperation } from '../jetons.js';
 import type { ReviewCallback } from './account-review.js';
 import { accountForChat } from './account-actions.js';
 import { jetonRecipients } from './control-center-data.js';
@@ -7,19 +7,24 @@ import { limit, PortalError, rpc, studentNumber, uuidPattern } from './portal-st
 import { telegram } from './telegram-delivery.js';
 
 const searchPrompt = 'برای افزودن ژتون دستی، نام، نام کاربری یا شمارهٔ دانشجویی را در پاسخ به این پیام وارد کنید.';
+const removeSearchPrompt = 'برای کاهش ژتون، نام، نام کاربری یا شمارهٔ دانشجویی را در پاسخ به این پیام وارد کنید.';
 const quantityPrefix = 'تعداد ژتون را به صورت مضرب ۵ در پاسخ به این پیام وارد کنید.';
+const removeQuantityPrefix = 'تعداد ژتونِ کاهشی را به صورت مضرب ۵ در پاسخ به این پیام وارد کنید.';
 const numeric = new Intl.NumberFormat('fa-IR');
 
-export async function grantJetons(chat: string, id: string, amount: unknown, source: 'site'|'telegram', requestId: string) {
+export async function grantJetons(chat: string, id: string, amount: unknown, source: 'site'|'telegram', requestId: string, operation:JetonOperation = 'add') {
   if (chat !== managementOwner().telegram) throw new PortalError(403,'دسترسی مدیر لازم است.');
   if (!validJetonAmount(amount)) throw new PortalError(422,jetonAmountError);
   await limit('manual-jetons:'+chat,40);
-  const result = await rpc<string>('portal_uniludo_grant_jetons',{
+  const remove=operation==='remove';
+  const result = await rpc<string>(remove?'portal_uniludo_debit_jetons':'portal_uniludo_grant_jetons',{
     p_profile:id,p_actor_chat:chat,p_source:source,p_request_id:requestId,p_amount:amount,
   });
   if (result === 'inactive') throw new PortalError(409,'حساب دیگر فعال نیست.');
-  if (result !== 'added' && result !== 'already-added') throw new PortalError(409,'این درخواست قبلاً با اطلاعات دیگری ثبت شده است.');
-  return {amount,repeated:result==='already-added'};
+  if (result === 'insufficient') throw new PortalError(422,'موجودی ژتون این حساب کمتر از مقدار واردشده است.');
+  const expected=remove?'removed':'added';
+  if (result !== expected && result !== 'already-'+expected) throw new PortalError(409,'این درخواست قبلاً با اطلاعات دیگری ثبت شده است.');
+  return {amount,repeated:result==='already-'+expected};
 }
 
 function send(chat: string, text: string, markup?: object) {
@@ -27,19 +32,22 @@ function send(chat: string, text: string, markup?: object) {
 }
 
 export async function jetonBotReply(chat: string, text: string, prompt: string | undefined) {
-  if (chat !== managementOwner().telegram || (prompt !== searchPrompt && !prompt?.startsWith(quantityPrefix+'\n'))) return false;
+  const searching=prompt===searchPrompt||prompt===removeSearchPrompt;
+  const remove=prompt===removeSearchPrompt||Boolean(prompt?.startsWith(removeQuantityPrefix+'\n'));
+  if (chat !== managementOwner().telegram || (!searching && !remove && !prompt?.startsWith(quantityPrefix+'\n'))) return false;
   if (!(await accountForChat(chat))?.active) return true;
   if (text === '/cancel' || text === 'لغو') {
-    await send(chat,'افزودن ژتون لغو شد.');
+    await send(chat,'تغییر ژتون لغو شد.');
     return true;
   }
   try {
-    if (prompt === searchPrompt) {
+    if (searching) {
       const {rows,more} = await jetonRecipients(text);
-      if (!rows.length) await send(chat,'حساب فعالی پیدا نشد. دوباره جست‌وجو کنید.',{inline_keyboard:[[{text:'جست‌وجوی دوباره',callback_data:'jeton:open'}]]});
+      const retry={text:'جست‌وجوی دوباره',callback_data:remove?'jeton:search-rem':'jeton:search-add'};
+      if (!rows.length) await send(chat,'حساب فعالی پیدا نشد. دوباره جست‌وجو کنید.',{inline_keyboard:[[retry]]});
       else await send(chat,more?'حساب مورد نظر را انتخاب کنید یا عبارت دقیق‌تری جست‌وجو کنید.':'حساب فعال مورد نظر را انتخاب کنید.',{
-        inline_keyboard:[...rows.map(row=>[{text:`${row.name} · ${row.username}`,callback_data:'jeton:pick:'+row.id}]),
-          [{text:'جست‌وجوی دوباره',callback_data:'jeton:open'},{text:'لغو',callback_data:'jeton:cancel'}]],
+        inline_keyboard:[...rows.map(row=>[{text:`${row.name} · ${row.username}`,callback_data:(remove?'jeton:pick-rem:':'jeton:pick:')+row.id}]),
+          [retry,{text:'لغو',callback_data:'jeton:cancel'}]],
       });
     } else {
       const id=prompt!.split('\n').at(-1)??'';
@@ -51,8 +59,8 @@ export async function jetonBotReply(chat: string, text: string, prompt: string |
       }
       const [row]=(await jetonRecipients('',id)).rows;
       if (!row) throw new PortalError(409,'حساب دیگر فعال نیست.');
-      await send(chat,`افزودن ${numeric.format(Number(value))} ژتون به ${row.name} (${row.username}) را تأیید می‌کنید؟`,{
-        inline_keyboard:[[{text:'تأیید افزودن ژتون',callback_data:`jeton:add:${id}:${value}`},{text:'لغو',callback_data:'jeton:cancel'}]],
+      await send(chat,`${remove?'کاهش':'افزایش'} ${numeric.format(Number(value))} ژتون حساب ${row.name} (${row.username}) را تأیید می‌کنید؟`,{
+        inline_keyboard:[[{text:'تأیید '+jetonOperations[remove?'remove':'add'],callback_data:`jeton:${remove?'rem':'add'}:${id}:${value}`},{text:'لغو',callback_data:'jeton:cancel'}]],
       });
     }
   } catch (error) {
@@ -73,7 +81,14 @@ export async function jetonBotCallback(callback: ReviewCallback) {
     const messageId=message.message_id;
     if (action==='open') {
       await answer();
-      await send(chat,searchPrompt,{force_reply:true,input_field_placeholder:'نام یا شمارهٔ دانشجویی'});
+      await send(chat,jetonGrantLabel,{inline_keyboard:[[
+        {text:jetonOperations.add,callback_data:'jeton:search-add'},{text:jetonOperations.remove,callback_data:'jeton:search-rem'},
+      ]]});
+      return;
+    }
+    if (action==='search-add'||action==='search-rem') {
+      await answer();
+      await send(chat,action==='search-rem'?removeSearchPrompt:searchPrompt,{force_reply:true,input_field_placeholder:'نام یا شمارهٔ دانشجویی'});
       return;
     }
     if (!Number.isSafeInteger(messageId)) return;
@@ -82,19 +97,20 @@ export async function jetonBotCallback(callback: ReviewCallback) {
     });
     if (action==='cancel') { await answer(); await finish(jetonGrantLabel+' لغو شد.'); return; }
     if (!uuidPattern.test(id??'')) return;
-    if (action==='pick') {
+    if (action==='pick'||action==='pick-rem') {
       const [row]=(await jetonRecipients('',id)).rows;
       if (!row) throw new PortalError(409,'حساب دیگر فعال نیست.');
       await answer();
-      await send(chat,`${quantityPrefix}\n${row.name} · ${row.username}\n${id}`,{force_reply:true,input_field_placeholder:'مقدار ژتون'});
-    } else if (action==='add' && /^\d{1,7}$/.test(value??'')) {
+      await send(chat,`${action==='pick-rem'?removeQuantityPrefix:quantityPrefix}\n${row.name} · ${row.username}\n${id}`,{force_reply:true,input_field_placeholder:'مقدار ژتون'});
+    } else if ((action==='add'||action==='rem') && /^\d{1,7}$/.test(value??'')) {
       if (!message.date || Date.now()/1000-message.date>900) {
         await answer('این تأیید منقضی شده است. دوباره ژتون را ثبت کنید.');
         return;
       }
-      const result=await grantJetons(chat,id,Number(value),'telegram',`${chat}:${messageId}`);
+      const remove=action==='rem';
+      const result=await grantJetons(chat,id,Number(value),'telegram',`${chat}:${messageId}`,remove?'remove':'add');
       await answer('ژتون ثبت شد.');
-      await finish(`${numeric.format(result.amount)} ژتون به حساب انتخاب‌شده اضافه شد.`).catch(()=>{});
+      await finish(`${numeric.format(result.amount)} ژتون ${remove?'از حساب انتخاب‌شده کم شد':'به حساب انتخاب‌شده اضافه شد'}.`).catch(()=>{});
     }
   } catch (error) {
     await answer(error instanceof PortalError && error.status<500 ? error.message : 'عملیات کامل نشد. دوباره تلاش کنید.');
