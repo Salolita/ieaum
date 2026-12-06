@@ -9,6 +9,10 @@ import {notesLabel, notesPath, notesSiteNotice} from '../portal/notes';
 import { uniLudoBot, uniLudoLabel, uniLudoTelegramOnly } from '../portal/uniludo/service';
 import { botReset, botSignup } from '../portal/client/utils/entry';
 import { loadPanelProfile, redeemSiteTicket, restoreFromSolver, takeSiteTicket } from '../portal/client/utils/site-session';
+import { controlCenterPath } from '../portal/control-center';
+import { jetonGrantLabel } from '../portal/jetons';
+import { checkAccess as checkControlCenterAccess } from '../management/control-center/api';
+import { ManualJetons } from './ManualJetons';
 import '../portal/client/index.css';
 import './style.css';
 
@@ -27,7 +31,10 @@ function Panel() {
   const [busy, setBusy] = useState(false);
   const [canManage, setCanManage] = useState(false);
   const [canManageQuizzes, setCanManageQuizzes] = useState(false);
+  const [controlCenterAccount, setControlCenterAccount] = useState<Account>();
   const [checkingLiveCode, setCheckingLiveCode] = useState(false);
+  const [jetonsOpen, setJetonsOpen] = useState(false);
+  const canAccessControlCenter = Boolean(account && account === controlCenterAccount);
   useEffect(() => {
     async function load() {
       if (ticket) await redeemSiteTicket(ticket).catch((failure: Error) => setError(failure.message));
@@ -48,6 +55,7 @@ function Panel() {
   useEffect(() => {
     setCanManage(false);
     setCanManageQuizzes(false);
+    setControlCenterAccount(undefined);
     if (!account) return;
     const controller = new AbortController();
     void fetch('/api/account?siteManagement=1&scope=access', { cache: 'no-store', signal: controller.signal })
@@ -59,6 +67,9 @@ function Panel() {
         setCanManageQuizzes(access.canManageQuizzes === true);
       })
       .catch(() => {});
+    void checkControlCenterAccess(controller.signal).then(() => {
+      if (!controller.signal.aborted) setControlCenterAccount(account);
+    }).catch(() => {});
     return () => controller.abort();
   }, [account]);
 
@@ -106,13 +117,16 @@ function Panel() {
       <button type="button" onClick={() => setAlert(uniLudoTelegramOnly)}>{uniLudoLabel}</button>
       <button type="button" onClick={() => setAlert(notesSiteNotice)}>{notesLabel}</button>
     </nav>}
-    {account && (canManage || canManageQuizzes) && <div className="panel-admin">
+    {account && (canManage || canManageQuizzes || canAccessControlCenter) && <div className="panel-admin">
       <hr />
       <nav className="panel-services" aria-labelledby="panel-admin-heading">
         <h2 id="panel-admin-heading">اختصاصی مدیر</h2>
-        <a href="/management/">مدیریت IEAUM</a>
+        {(canManage || canManageQuizzes) && <a href="/management/">مدیریت IEAUM</a>}
+        {canAccessControlCenter && <a href={controlCenterPath}>داشبورد مدیریت جامع</a>}
+        {canAccessControlCenter && <button type="button" aria-haspopup="dialog" onClick={()=>setJetonsOpen(true)}>{jetonGrantLabel}</button>}
       </nav>
     </div>}
+    {canAccessControlCenter&&jetonsOpen&&<ManualJetons onClose={()=>setJetonsOpen(false)}/>}
     {alert && <div className="panel-alert">
       <p role="alert" style={{whiteSpace: 'pre-line'}}>{alert}
         {alert === liveCodePopupNotice && <> <a href={liveCodeUrl} target="_blank" rel="noopener noreferrer">{liveCodeLabel} ↗</a></>}

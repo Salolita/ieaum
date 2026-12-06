@@ -27,7 +27,7 @@ export function Ranking({token, onClose, onError}: {token: string; onClose: () =
         <li>چهار نفره، ۱۵، ۱۰، ۵ و ۰</li>
       </ul>
       {error ? <p role="alert" className="game-error">{error}</p> : !rows ? <p role="status">در حال دریافت رنکینگ…</p> : <>
-        {own && <p>رتبهٔ شما <strong>{digits(own.rank)}</strong> · <strong>{digits(own.points)}</strong> ژتون</p>}
+        {own && <p>رتبهٔ شما <strong>{digits(own.rank)}</strong></p>}
         <div className="game-ranking-scroll" role="region" aria-label="جدول رنکینگ" tabIndex={0}>
           <table className="game-ranking-table">
             <thead><tr>
@@ -35,11 +35,14 @@ export function Ranking({token, onClose, onError}: {token: string; onClose: () =
             </tr></thead>
             <tbody>{rows.map((row, index) => <tr key={index} data-mine={row.mine}>
               <td>{row.rank <= 3 ? <span role="img" aria-label={'رتبهٔ ' + digits(row.rank)}>{['🥇','🥈','🥉'][row.rank - 1]}</span> : digits(row.rank)}</td>
-              <td><bdi>{row.name}</bdi></td><td>{digits(row.points)}</td><td>{digits(row.games)}</td>
+              <td><bdi>{row.name}</bdi></td><td>{digits(row.points)}{!!row.manualPoints&&<small className="game-manual-jetons">
+                <bdi dir="ltr">+{digits(row.manualPoints)}</bdi>
+              </small>}</td><td>{digits(row.games)}</td>
             </tr>)}
             {!rows.length && <tr><td colSpan={4}>هنوز نتیجه‌ای ثبت نشده است.</td></tr>}</tbody>
           </table>
         </div>
+        <p className="game-ranking-note">عدد سبز کنار ژتون‌های بازی، ژتون دستی اضافه‌شده توسط مدیر است.<br/>رتبه بر اساس مجموع ژتون‌های بازی و ژتون‌های دستی محاسبه می‌شود.</p>
       </>}
       <button type="button" onClick={onClose} className="game-secondary game-back">بازگشت به بازی</button>
     </section>

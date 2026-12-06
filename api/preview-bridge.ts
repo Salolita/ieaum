@@ -29,9 +29,11 @@ export default {
       const contentType = request.headers.get('content-type');
       const origin = request.headers.get('origin');
       const session = request.headers.get('cookie')?.match(/(?:^|;\s*)(__Host-ieaum=[A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
+      const gameSession = route === 'ludo' ? request.headers.get('authorization') : null;
       if (origin) headers.set('Origin',origin);
       if (contentType) headers.set('Content-Type',contentType);
       if (session) headers.set('Cookie',session);
+      if (gameSession) headers.set('Authorization',gameSession);
       const response = await fetch(target,{
         method:request.method,headers,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000),
         body:request.method === 'POST' ? await request.arrayBuffer() : undefined,

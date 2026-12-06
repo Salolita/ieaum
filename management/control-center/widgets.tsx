@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ControlCell, ControlPage, ControlRow } from '../../portal/control-center';
 import { api, errorMessage } from './api';
 
@@ -32,11 +32,45 @@ export function LoadState({error,retry}: {error?:string;retry?:()=>void}) {
 export const displayCell = (value:ControlCell) =>
   value===null ? 'ثبت نشده' : typeof value==='number' ? numbers.format(value) : typeof value==='boolean' ? value?'بله':'خیر' : value;
 
+export function Overlay({title,label,drawer=false,children,onClose}: {
+  title:ReactNode;label:string;drawer?:boolean;children:ReactNode;onClose:()=>void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  },[]);
+  return <dialog ref={dialog} className={drawer?'cc-dialog cc-drawer':'cc-dialog'} aria-label={label}
+    onCancel={event=>{event.preventDefault();onClose();}}
+    onClick={event=>{if(event.target===event.currentTarget) onClose();}}>
+    <div className="cc-dialog-box">
+      <header className="cc-dialog-header">
+        <h2>{title}</h2><button className="cc-icon-button" type="button" aria-label="بستن" onClick={onClose}>×</button>
+      </header>
+      <div className="cc-dialog-body">{children}</div>
+    </div>
+  </dialog>;
+}
+
+export function LongText({title,text}: {title:string;text:string}) {
+  const [open,setOpen]=useState(false);
+  if ([...text].length<=120 && (text.match(/\n/g)?.length??0)<3) return <bdi>{text}</bdi>;
+  return <>
+    <bdi className="cc-text-preview">{text}</bdi>
+    <button className="cc-button cc-more" type="button" onClick={()=>setOpen(true)}>مشاهده بیشتر</button>
+    {open&&<Overlay title={title} label={title} onClose={()=>setOpen(false)}>
+      <p className="cc-long-text" dir="auto">{text}</p>
+    </Overlay>}
+  </>;
+}
+
 export function Rows({columns,rows,actions}: {columns:readonly string[];rows:ControlRow[];actions?:(row:ControlRow)=>ReactNode}) {
   if (!rows.length) return <div className="cc-card cc-state" role="status">رکوردی برای نمایش پیدا نشد.</div>;
   return <div className="cc-card cc-table-wrap" tabIndex={0} role="region" aria-label="جدول نتایج">
     <table><thead><tr>{columns.map(column=><th key={column} scope="col">{column}</th>)}{actions&&<th scope="col">عملیات</th>}</tr></thead>
-      <tbody>{rows.map(row=><tr key={row.id}>{row.cells.map((cell,index)=><td key={index}><bdi>{displayCell(cell)}</bdi></td>)}
+      <tbody>{rows.map(row=><tr key={row.id}>{row.cells.map((cell,index)=><td key={index}>{typeof cell==='string'
+        ?<LongText title={columns[index]??'جزئیات'} text={cell}/>:<bdi>{displayCell(cell)}</bdi>}</td>)}
         {actions&&<td><div className="cc-actions">{actions(row)}</div></td>}</tr>)}</tbody></table>
   </div>;
 }

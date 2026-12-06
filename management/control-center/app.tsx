@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
-import { checkAccess, clearSession, ControlCenterError, errorMessage, openSession } from './api';
+import { api, checkAccess, clearSession, ControlCenterError, errorMessage, openSession } from './api';
 import { navigation, path, titles, type Section } from './registry';
 import { DashboardPage } from './pages';
+import { Overlay } from './widgets';
 import './style.css';
 
 function locationState() {
@@ -16,6 +17,7 @@ function AccessGate() {
   const [reason,setReason] = useState('');
   const [check,setCheck] = useState(0);
   const stamp = useRef(0);
+  const entryReported = useRef(false);
 
   useEffect(() => {
     const review = () => {
@@ -49,6 +51,10 @@ function AccessGate() {
       if (controller.signal.aborted) return;
       openSession();
       setAccess('allowed');
+      if (!entryReported.current) {
+        entryReported.current = true;
+        void api({action:'dashboard:entered'}).catch(() => {});
+      }
     },failure => {
       if (controller.signal.aborted) return;
       setReason(errorMessage(failure));
@@ -77,8 +83,6 @@ function ControlCenter() {
   const [open,setOpen] = useState(false);
   const [collapsed,setCollapsed] = useState<Record<string,boolean>>({});
   const [exports,setExports] = useState<{filename:string;createdAt:string}[]>([]);
-  const drawer = useRef<HTMLElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
   const { section, query } = locationView;
 
   useEffect(() => {
@@ -89,13 +93,6 @@ function ControlCenter() {
     return () => { window.removeEventListener('popstate',back);window.removeEventListener('control-center:export',record); };
   },[]);
   useEffect(() => { document.title = titles.get(section) + ' — مدیریت IEAUM'; },[section]);
-  useEffect(() => { if (open) drawer.current?.querySelector('button')?.focus(); },[open]);
-  useEffect(() => {
-    const desktop = matchMedia('(min-width: 961px)');
-    const closeOnDesktop = () => { if (desktop.matches) setOpen(false); };
-    desktop.addEventListener('change',closeOnDesktop);
-    return () => desktop.removeEventListener('change',closeOnDesktop);
-  },[]);
 
   function navigate(next:Section, params:Record<string,string> = {}) {
     history.pushState(null,'',path(next,params));
@@ -103,18 +100,15 @@ function ControlCenter() {
     setOpen(false);
     window.scrollTo({top:0});
   }
-  function closeMenu() { setOpen(false); toggle.current?.focus(); }
-
   const side = <div className="cc-side-body">
-    <div className="cc-side-brand"><b>مدیریت IEAUM</b><button type="button" className="cc-mobile cc-button" onClick={closeMenu}>بستن</button></div>
     <input type="search" aria-label="جست‌وجو در منو" placeholder="جست‌وجو در بخش‌ها" value={search} onChange={event=>setSearch(event.target.value)}/>
-    <nav aria-label="ناوبری داشبورد">
+    <nav className="cc-menu-nav" aria-label="ناوبری داشبورد">
       {navigation.map(group => {
         const routes = group.routes.filter(([id,title]) => !search.trim() || title.includes(search.trim()) || id.includes(search.trim().toLowerCase()));
         if (!routes.length) return null;
         const expanded = !collapsed[group.label] || Boolean(search.trim());
-        return <div key={group.label}>
-          <button className="cc-group" aria-expanded={expanded} type="button" onClick={()=>setCollapsed({ ...collapsed,[group.label]:!collapsed[group.label] })}>{group.label}<span aria-hidden="true">{expanded?'⌄':'‹'}</span></button>
+        return <div className="cc-menu-group" key={group.label}>
+          {group.label!=='شروع' && <button className="cc-group" aria-expanded={expanded} type="button" onClick={()=>setCollapsed({ ...collapsed,[group.label]:!collapsed[group.label] })}>{group.label}<span aria-hidden="true">{expanded?'⌄':'‹'}</span></button>}
           {expanded && <ul>{routes.map(([id,title])=><li key={id}><a href={path(id)} aria-current={section===id?'page':undefined}
             onClick={event=>{if (!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey) {event.preventDefault();navigate(id);}}}>{title}</a></li>)}</ul>}
         </div>;
@@ -124,22 +118,17 @@ function ControlCenter() {
   </div>;
 
   return <div className="cc-layout">
-    <aside className="cc-sidebar">{side}</aside>
-    {open && <div className="cc-overlay cc-mobile" onClick={event=>{if(event.target===event.currentTarget) closeMenu();}}>
-      <aside ref={drawer} role="dialog" aria-modal="true" aria-label="منوی مدیریت" onKeyDown={event=>{
-        if(event.key==='Escape') closeMenu();
-        if(event.key==='Tab') {
-          const targets = [...(drawer.current?.querySelectorAll<HTMLElement>('button,a[href],input')??[])];
-          const first=targets[0],last=targets.at(-1);
-          if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
-          if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
-        }
-      }}>{side}</aside>
-    </div>}
-    <main className="cc-main" inert={open}>
-      <div className="cc-toolbar"><button ref={toggle} type="button" className="cc-mobile cc-button" aria-expanded={open} onClick={()=>setOpen(true)}>منوی مدیریت</button>
-        <span>{navigation.find(group=>group.routes.some(([id])=>id===section))?.label}</span>
-        <button type="button" className="cc-link" onClick={()=>navigate('services')}>فهرست سرویس‌ها</button></div>
+    {open && <Overlay drawer title={<><b dir="ltr">IEAUM</b> <span>مرکز مدیریت جامع</span><small>مهندسی صنایع دانشگاه آزاد مشهد</small></>}
+      label="منوی مدیریت" onClose={()=>setOpen(false)}>{side}</Overlay>}
+    <main className="cc-main">
+      <div className="cc-toolbar">
+        <div className="cc-location">
+          <button type="button" className="cc-icon-button" aria-label="باز کردن منوی مدیریت" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}><span aria-hidden="true">☰</span></button>
+          <span>{navigation.find(group=>group.routes.some(([id])=>id===section))?.label}</span>
+          <span aria-hidden="true">‹</span><strong>{titles.get(section)}</strong>
+        </div>
+        <a className="cc-link" href={path('services')} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate('services');}}}>فهرست سرویس‌ها</a>
+      </div>
       <h1>{titles.get(section)}</h1>
       <DashboardPage key={section + ':' + query.toString()} section={section} query={query} navigate={navigate} exports={exports}/>
     </main>
