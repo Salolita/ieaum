@@ -7,12 +7,14 @@ import { andazReport } from './andaz-report.js';
 import * as data from './control-center-data.js';
 import { loadHomeContent, saveHomeContent } from './home-content.js';
 import { readNotesLink, storeNotesLink, validNotesLink } from './notes-bot.js';
-import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, type Profile } from './portal-store.js';
+import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, uuidPattern, type Profile } from './portal-store.js';
 import { controlCenterQuizAction } from './portal-quizzes.js';
 import { managementOwner } from './presence.js';
 import { moderateComment } from './site-comments.js';
 import { loadContactContent, saveContactContent } from './site-contacts.js';
 import { moderatePresentation } from './site-management.js';
+import { grantJetons } from './manual-jetons.js';
+import { telegram } from './telegram-delivery.js';
 
 const quizActions = new Set([
   'quiz:list','quiz:create','quiz:update','quiz:publish','quiz:close','quiz:reset','quiz:delete','quiz:delete-draft',
@@ -61,6 +63,23 @@ async function perform(profile: Profile, body: Record<string, unknown>): Promise
   const action = field(body,'action');
   if (quizActions.has(action)) return reply(await controlCenterQuizAction(action,body,profile));
   switch (action) {
+    case 'dashboard:entered':
+      try {
+        await limit('control-center-entry:'+profile.id,12);
+        await telegram('sendMessage',{chat_id:ownerTelegram,text:'وارد داشبورد مدیریت جامع IEAUM شدید.',protect_content:true});
+      } catch {
+        // Opening the dashboard is independent of Telegram delivery.
+      }
+      return reply({ok:true});
+    case 'usage': return reply(await data.serviceUsage(body.range));
+    case 'jetons:recipients':
+      await limit('control-center-jeton-search:'+profile.id,40);
+      return reply(await data.jetonRecipients(body.search));
+    case 'jetons:grant':
+      if (typeof body.requestId !== 'string' || !uuidPattern.test(body.requestId)) {
+        throw new PortalError(422,'شناسهٔ درخواست معتبر نیست.');
+      }
+      return reply(await grantJetons(ownerTelegram,data.requireId(body),body.amount,'site',body.requestId));
     case 'overview': return reply(await data.overview(body.range));
     case 'home:read': return reply({ content:await loadHomeContent() });
     case 'home:save': return saveHomeContent(profile.id, body.content);

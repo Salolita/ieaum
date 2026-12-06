@@ -13,6 +13,7 @@ declare const serviceNames: {
 };
 export type ServiceTarget = keyof typeof serviceNames;
 export declare const serviceTarget: (value: string) => value is ServiceTarget;
+export declare const usageServices: [string, string][];
 export declare function notifyServiceAccess(profileId: string, chat: string | null | undefined, target: ServiceTarget): Promise<void>;
 export declare function showServiceAccessMenu(chat: string): Promise<void>;
 export declare function setServiceAccessPreference(callback: ReviewCallback): Promise<void>;

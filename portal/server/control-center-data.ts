@@ -1,9 +1,10 @@
-import { type ControlMetric, type ControlPage, type ControlRange, type ControlRow } from '../control-center.js';
+import { type ControlMetric, type ControlPage, type ControlRange, type ControlRow, type ControlUsage } from '../control-center.js';
 import { availableRoom } from './erae-owner.js';
 import { currentWeek } from './bot-services.js';
 import { liveCodeUrl } from '../live-code.js';
 import { managementOwner, presenceDay } from './presence.js';
-import { digest, PortalError, query, setting, studentNumber, uuidPattern } from './portal-store.js';
+import { digest, PortalError, query, rpc, setting, studentNumber, uuidPattern } from './portal-store.js';
+import { usageServices } from './service-access-notices.js';
 
 type Filters = Record<string, string>;
 type Input = Record<string, unknown>;
@@ -30,6 +31,13 @@ function shift(day: string, delta: number) {
   return date.toISOString().slice(0, 10);
 }
 const rangeDays: Record<ControlRange, number> = { today:1, '7d':7, '30d':30, '90d':90 };
+export async function serviceUsage(range: unknown): Promise<ControlUsage> {
+  if (typeof range !== 'string' || !Object.hasOwn(rangeDays, range)) throw new PortalError(422,'بازهٔ گزارش معتبر نیست.');
+  const {eligible,counts} = await rpc<{eligible:number;counts:Record<string,number>}>('portal_student_service_usage',{
+    p_days:rangeDays[range as ControlRange],
+  });
+  return {eligible,services:usageServices.map(([service,label])=>({service,label,users:counts[service]??0}))};
+}
 function rangeFilter(value: unknown, column: string): Filters {
   const days = rangeDays[value as ControlRange];
   if (!Number.isInteger(days)) throw new PortalError(422, 'بازهٔ گزارش معتبر نیست.');
@@ -72,6 +80,16 @@ async function pageRows<T>(table: string, filters: Filters, input: Input, projec
 
 type ProfileRow = { id:string; username:string; first_name:string; last_name:string; student_number:string | null;
   active:boolean; role:keyof typeof roles; review_status:string; telegram_id:string | null; requested_at:string };
+
+export async function jetonRecipients(term: unknown, id?: string) {
+  const rows = await query<Pick<ProfileRow,'id'|'username'|'first_name'|'last_name'|'student_number'>[]>('portal_profiles',{
+    select:'id,username,first_name,last_name,student_number', active:'eq.true', review_status:'eq.approved',
+    order:'last_name.asc,first_name.asc,id.asc', limit:id?'1':'13',
+    ...(id ? {id:'eq.'+id} : search({search:term},['username','first_name','last_name','student_number'])),
+  });
+  return {rows:rows.slice(0,12).map(row=>({id:row.id,name:fullName(row)??row.username,username:row.username,studentNumber:row.student_number})),
+    more:rows.length>12};
+}
 
 export async function accountRows(input: Input, pending: boolean) {
   const ownerTelegram = managementOwner().telegram;

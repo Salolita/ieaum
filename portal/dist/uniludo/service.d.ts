@@ -18,6 +18,7 @@ export interface RankingRow {
     games: number;
     wins: number;
     mine: boolean;
+    manualPoints?: number;
 }
 export type RankingSort = 'points' | 'wins' | 'games';
 export type RoomMode = 'casual' | 'ranked';

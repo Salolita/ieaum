@@ -2,6 +2,8 @@ import { admins, reviewStatusText, type ReviewCallback } from './account-review.
 import { PortalError, query, rpc, uuidPattern, write } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
 import { jalaliDateLabel } from '../client/utils/jalali.js';
+import { jetonGrantLabel } from '../jetons.js';
+import { managementOwner } from './presence.js';
 
 export const profileLabel = 'نمایه من';
 export const statusLabel = 'وضعیت حساب و اتصال تلگرام';
@@ -94,6 +96,7 @@ export async function showProfile(chat: string, account: AccountDetails, editUrl
     ...(account.active ? [[{ text: 'ویرایش اطلاعات حساب', web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: 'acct:withdraw' }]] : []),
     items,
     ...(account.active ? [[{ text: resetLabel, callback_data: 'acct:reset' }]] : []),
+    ...(account.active && chat===managementOwner().telegram ? [[{text:jetonGrantLabel,callback_data:'jeton:open'}]] : []),
   ] });
 }
 

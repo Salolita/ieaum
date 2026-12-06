@@ -1,11 +1,12 @@
 import { createHmac, randomInt } from "node:crypto";
 import { accountForChat } from "../server/account-actions.js";
-import { equalSecret, field, limit, PortalError, query, readBody, reply, rpc, setting, uuidPattern } from "../server/portal-store.js";
+import { equalSecret, field, limit, MissingFunctionError, PortalError, query, readBody, reply, rpc, setting, uuidPattern } from "../server/portal-store.js";
 import { telegramIdentity } from "../server/telegram-identity.js";
 import { TEAM_ORDER } from "../uniludo/constants.js";
 import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, rollDice } from "../uniludo/rules.js";
 import { onlineGame, synchronizedRoomActions } from "../server/uniludo-online.js";
 import { notifyServiceAccess } from "../server/service-access-notices.js";
+import { controlCenterOrigin } from "../server/control-center.js";
 const origin = "https://ieaum.ir";
 const noAccount = "\u0628\u0631\u0627\u06CC \u0628\u0627\u0632\u06CC\u060C \u062D\u0633\u0627\u0628 \u0641\u0639\u0627\u0644 IEAUM \u0631\u0627 \u0628\u0647 \u0647\u0645\u06CC\u0646 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u062A\u0635\u0644 \u06A9\u0646\u06CC\u062F.";
 const stale = "\u0648\u0636\u0639\u06CC\u062A \u0628\u0627\u0632\u06CC \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F. \u0628\u0627\u0632\u06CC \u0631\u0627 \u0627\u0632 \u0647\u0645\u06CC\u0646 \u0645\u0631\u062D\u0644\u0647 \u0627\u062F\u0627\u0645\u0647 \u062F\u0647\u06CC\u062F.";
@@ -52,7 +53,8 @@ var uniludo_default = {
   async fetch(request) {
     try {
       if (request.method !== "POST") return reply({ error: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." }, 405);
-      if (request.headers.get("origin") !== origin || request.headers.get("sec-fetch-site") === "cross-site") {
+      const requestOrigin = process.env.VERCEL_ENV === "preview" && process.env.CONTROL_CENTER_ORIGIN ? controlCenterOrigin() : origin;
+      if (request.headers.get("origin") !== requestOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
         return reply({ error: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." }, 403);
       }
       if (setting("PORTAL_ENABLED") !== "true") return reply({ error: "\u0628\u0627\u0632\u06CC \u0641\u0639\u0644\u0627\u064B \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." }, 503);
@@ -81,7 +83,11 @@ var uniludo_default = {
       if (!account?.active || account.id !== profileId) return reply({ error: noAccount }, 403);
       if (action === "ranking") {
         const sort = body.sort === "wins" || body.sort === "games" ? body.sort : "points";
-        const ranking = await rpc("portal_uniludo_leaderboard", { p_profile: profileId, p_sort: sort });
+        const parameters = { p_profile: profileId, p_sort: sort };
+        const ranking = await rpc("portal_uniludo_leaderboard_with_grants", parameters).catch((error) => {
+          if (!(error instanceof MissingFunctionError)) throw error;
+          return rpc("portal_uniludo_leaderboard", parameters);
+        });
         return reply({ ranking: body.sort === void 0 ? ranking.map((row) => ({ ...row, username: row.name })) : ranking });
       }
       if (action.startsWith("room-")) {

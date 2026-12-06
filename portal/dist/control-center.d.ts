@@ -13,6 +13,14 @@ export type ControlPage = {
     observedAt?: string;
 };
 export type ControlRange = 'today' | '7d' | '30d' | '90d';
+export type ControlUsage = {
+    eligible: number;
+    services: {
+        service: string;
+        label: string;
+        users: number;
+    }[];
+};
 export type ControlMetric = {
     key: string;
     label: string;

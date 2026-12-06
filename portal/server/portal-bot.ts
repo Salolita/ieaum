@@ -19,6 +19,7 @@ import {andazTitle} from '../andaz-courses.js';
 import {talentChatPrefix, talentTitle} from '../talent/catalog.js';
 import {handleTalentReply, openTalent, openTalentChat, talentCallback} from './talent-bot.js';
 import {serviceAccessLabel, setServiceAccessPreference, showServiceAccessMenu} from './service-access-notices.js';
+import { jetonBotCallback, jetonBotReply } from './manual-jetons.js';
 
 const labels = {
   home: 'ورود به پنل', solver: 'نامرالب', quizzes: 'آزمون‌ها', student: 'ساخت حساب دانشجو', teacher: 'ساخت حساب استاد',
@@ -100,6 +101,7 @@ export async function telegramWebhook(request: Request) {
       });
     } else if (typeof callback.data === 'string' && callback.data.startsWith('tal:')) await talentCallback(callback);
     else if (callback.data === 'service-notice:on' || callback.data === 'service-notice:off') await setServiceAccessPreference(callback);
+    else if (typeof callback.data === 'string' && callback.data.startsWith('jeton:')) await jetonBotCallback(callback);
     else if (callback.data === 'notes:link') await openNotesSettings(callback);
     else if (callback.data === 'accounts:csv') {
       if (channel?.type === 'private' && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === 'string') {
@@ -164,6 +166,7 @@ export async function telegramWebhook(request: Request) {
     if (!text) return reply({ ok: true });
     await limit(`telegram:${chat}`, 25);
     if (!await requireMembership(chat, isAdmin)) return reply({ ok: true });
+    if (replied && await jetonBotReply(chat,text,replied.text)) return reply({ok:true});
     if (replied && await handleTalentReply(chat, text, replied)) return reply({ ok: true });
     if (replied && await saveNotesLink(chat, replied.text, text)) return reply({ ok: true });
     if (isAdmin && (text === announcementStatusLabel || command === '/announcement_status')) {

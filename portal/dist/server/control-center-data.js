@@ -2,7 +2,8 @@ import { availableRoom } from "./erae-owner.js";
 import { currentWeek } from "./bot-services.js";
 import { liveCodeUrl } from "../live-code.js";
 import { managementOwner, presenceDay } from "./presence.js";
-import { digest, PortalError, query, setting, studentNumber, uuidPattern } from "./portal-store.js";
+import { digest, PortalError, query, rpc, setting, studentNumber, uuidPattern } from "./portal-store.js";
+import { usageServices } from "./service-access-notices.js";
 const pageSize = 25;
 const roles = { student: "\u062F\u0627\u0646\u0634\u062C\u0648", teacher: "\u0627\u0633\u062A\u0627\u062F" };
 const services = { presentation: "\u0627\u0631\u0627\u0626\u0647\u200C\u0637\u0648\u0631\u06CC", quiz: "\u0622\u0632\u0645\u0648\u0646", livecode: "\u0627\u062C\u0631\u0627\u06CC \u0632\u0646\u062F\u0647 \u06A9\u062F" };
@@ -41,6 +42,13 @@ function shift(day, delta) {
   return date.toISOString().slice(0, 10);
 }
 const rangeDays = { today: 1, "7d": 7, "30d": 30, "90d": 90 };
+async function serviceUsage(range) {
+  if (typeof range !== "string" || !Object.hasOwn(rangeDays, range)) throw new PortalError(422, "\u0628\u0627\u0632\u0647\u0654 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  const { eligible, counts } = await rpc("portal_student_service_usage", {
+    p_days: rangeDays[range]
+  });
+  return { eligible, services: usageServices.map(([service, label2]) => ({ service, label: label2, users: counts[service] ?? 0 })) };
+}
 function rangeFilter(value, column) {
   const days = rangeDays[value];
   if (!Number.isInteger(days)) throw new PortalError(422, "\u0628\u0627\u0632\u0647\u0654 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
@@ -75,6 +83,20 @@ async function pageRows(table, filters, input, project) {
   const { size, limit, offset, page } = paginate(input);
   const rows = await query(table, { ...filters, limit, offset });
   return { rows: rows.slice(0, size).map(project), more: rows.length > size && page < 1e3 };
+}
+async function jetonRecipients(term, id) {
+  const rows = await query("portal_profiles", {
+    select: "id,username,first_name,last_name,student_number",
+    active: "eq.true",
+    review_status: "eq.approved",
+    order: "last_name.asc,first_name.asc,id.asc",
+    limit: id ? "1" : "13",
+    ...id ? { id: "eq." + id } : search({ search: term }, ["username", "first_name", "last_name", "student_number"])
+  });
+  return {
+    rows: rows.slice(0, 12).map((row) => ({ id: row.id, name: fullName(row) ?? row.username, username: row.username, studentNumber: row.student_number })),
+    more: rows.length > 12
+  };
 }
 async function accountRows(input, pending) {
   const ownerTelegram = managementOwner().telegram;
@@ -324,6 +346,7 @@ export {
   channels,
   comments,
   departures,
+  jetonRecipients,
   localStamp,
   menchak,
   menchakResults,
@@ -331,6 +354,7 @@ export {
   presentations,
   requireId,
   serviceHealth,
+  serviceUsage,
   talent,
   telegramStatus
 };

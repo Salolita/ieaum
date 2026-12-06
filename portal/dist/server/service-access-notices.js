@@ -3,7 +3,7 @@ import { liveCodeLabel } from "../live-code.js";
 import { notesLabel } from "../notes.js";
 import { talentTitle } from "../talent/catalog.js";
 import { uniLudoLabel } from "../uniludo/service.js";
-import { limit, query, supabase } from "./portal-store.js";
+import { limit, query, rpc, supabase } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 const serviceAccessLabel = "\u0627\u0639\u0644\u0627\u0646 \u0648\u0631\u0648\u062F \u0628\u0647 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627";
 const table = "portal_service_access_preferences";
@@ -19,11 +19,17 @@ const serviceNames = {
   menchak: uniLudoLabel
 };
 const serviceTarget = (value) => Object.hasOwn(serviceNames, value);
+const usageServices = Object.entries(serviceNames).filter(([key]) => key !== "panel");
 async function isEnabled(chat) {
   const [preference] = await query(table, { chat_id: "eq." + chat, select: "enabled", limit: "1" });
   return preference?.enabled ?? true;
 }
 async function notifyServiceAccess(profileId, chat, target) {
+  const record = target === "panel" ? Promise.resolve() : rpc("portal_record_service_usage", { p_profile: profileId, p_service: target }).catch(() => {
+  });
+  await Promise.all([record, deliverServiceNotice(profileId, chat, target)]);
+}
+async function deliverServiceNotice(profileId, chat, target) {
   if (!chat) return;
   try {
     if (!await isEnabled(chat)) return;
@@ -73,5 +79,6 @@ export {
   serviceAccessLabel,
   serviceTarget,
   setServiceAccessPreference,
-  showServiceAccessMenu
+  showServiceAccessMenu,
+  usageServices
 };

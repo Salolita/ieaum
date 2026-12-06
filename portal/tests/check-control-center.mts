@@ -25,13 +25,16 @@ try {
   assert.equal((await invoke('expired')).status,401);
   for (const role of ['student','teacher','detached','inactive']) {
     assert.equal((await invoke(role)).status,403);
-    for (const action of ['accounts','andaz:report','comment:delete','health']) {
+    for (const action of ['accounts','andaz:report','comment:delete','health','dashboard:entered','usage','jetons:recipients','jetons:grant']) {
       assert.equal((await invoke(role,{action,format:'passed'},origin,true)).status,403);
     }
   }
   assert.equal((await invoke('owner',{action:'accounts'},'https://unrelated.example')).status,403);
   assert.deepEqual(await (await invoke('owner')).json(),{authorized:true});
   assert.ok(fixture.requests.every(item=>['portal_profiles','portal_sessions'].includes(item.table)));
+  assert.equal((await invoke(null,{action:'jetons:grant',amount:50})).status,401);
+  assert.equal((await invoke('owner',{action:'jetons:grant',id:fixtureIds.room,requestId:fixtureIds.room,amount:6})).status,422);
+  assert.equal((await invoke('owner',{action:'usage',range:'constructor'})).status,422);
   assert.equal((await ok({action:'overview',range:'7d'})).metrics.length,5);
   assert.match(fixture.requests.find(item=>item.table==='portal_talent_requests'&&item.method==='HEAD')?.filters.get('and')??'',/T00:00:00\+03:30/);
   assert.equal((await ok({action:'home:read'})).content.heroTitle,'عنوان از پایگاه آزمایشی');
@@ -102,13 +105,35 @@ const db = new PGlite();
 try {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create table public.portal_profiles(id uuid primary key, first_name text, last_name text,
-      username text, student_number text, active boolean, role text);`);
+      username text, student_number text, active boolean, role text, review_status text);`);
   for (const migration of ['202611280001_uniludo_ranked','202611280002_uniludo_online']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + migration + '.sql',import.meta.url),'utf8'));
   }
   await db.exec('grant all on public.portal_uniludo_rooms to service_role');
   await db.exec(await readFile(new URL('../supabase/migrations/202612060001_control_center_menchak_read.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/202612070001_service_usage_and_jetons.sql',import.meta.url),'utf8'));
+  const first='00000000-0000-4000-8000-000000000001';
+  const second='00000000-0000-4000-8000-000000000002';
+  const inactive='00000000-0000-4000-8000-000000000003';
+  const teacher='00000000-0000-4000-8000-000000000004';
+  await db.exec('grant select,update on public.portal_profiles to service_role');
+  await db.query("insert into public.portal_profiles(id,first_name,active,role,review_status) values ($1,'A',true,'student','approved'), ($2,'B',true,'student','approved'), ($3,'C',false,'student','approved'), ($4,'D',true,'teacher','approved')",[first,second,inactive,teacher]);
+  await db.query('insert into public.portal_uniludo_scores(profile_id,points,games,wins) values ($1,15,2,1)',[first]);
   await db.exec('set role service_role');
+  for (const id of [first,first,inactive,teacher]) await db.query("select public.portal_record_service_usage($1,'andaz')",[id]);
+  const usage=await db.query('select public.portal_student_service_usage(7) as report');
+  assert.deepEqual(usage.rows,[{report:{eligible:2,counts:{andaz:1}}}]);
+  const grant=(id:string,amount:number,key:string,source='site')=>
+    db.query("select public.portal_uniludo_grant_jetons($1,'100',$2,$3,$4) as status",[id,source,key,amount]);
+  assert.deepEqual((await grant(second,50,'request')).rows,[{status:'added'}]);
+  assert.deepEqual((await grant(second,50,'request')).rows,[{status:'already-added'}]);
+  assert.deepEqual((await grant(second,55,'request')).rows,[{status:'conflict'}]);
+  assert.deepEqual((await grant(inactive,50,'another')).rows,[{status:'inactive'}]);
+  await assert.rejects(grant(first,6,'invalid'),{code:'23514'});
+  await grant(second,5,'bot-request','telegram');
+  const leaderboard=await db.query("select name,points,\"manualPoints\",games,mine from public.portal_uniludo_leaderboard_with_grants($1,'points')",[second]);
+  assert.deepEqual(leaderboard.rows,[{name:'B',points:0,manualPoints:55,games:0,mine:true},{name:'A',points:15,manualPoints:0,games:2,mine:false}]);
+  assert.deepEqual((await db.query("select name,points from public.portal_uniludo_leaderboard($1,'points')",[second])).rows,[{name:'A',points:15}]);
   await db.query('select id,title,mode,status,capacity,touched_at,player_count from public.portal_control_center_menchak_rooms');
   await db.query('select room_id,title,points,completed_at from public.portal_control_center_menchak_results');
   await db.query('select state from public.portal_uniludo_rooms');
@@ -122,6 +147,9 @@ try {
     await assert.rejects(db.query('select title from public.portal_uniludo_rooms'),{code:'42501'});
     await assert.rejects(db.query('select title from public.portal_control_center_menchak_rooms'),{code:'42501'});
     await assert.rejects(db.query('select title from public.portal_control_center_menchak_results'),{code:'42501'});
+    await assert.rejects(db.query('select public.portal_student_service_usage(7)'),{code:'42501'});
+    await assert.rejects(db.query('select amount from public.portal_uniludo_jeton_grants'),{code:'42501'});
+    await assert.rejects(db.query("select public.portal_uniludo_grant_jetons($1,'100','site','forbidden',5)",[second]),{code:'42501'});
   }
   console.log('Control Center: local PostgreSQL verified narrow read-only Menchak grants and legacy RPC migrations.');
 } finally { await db.close(); }

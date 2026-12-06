@@ -1,6 +1,16 @@
-import { type ControlMetric, type ControlPage } from '../control-center.js';
+import { type ControlMetric, type ControlPage, type ControlUsage } from '../control-center.js';
 type Input = Record<string, unknown>;
 export declare const localStamp: (value?: string | null) => string | null;
+export declare function serviceUsage(range: unknown): Promise<ControlUsage>;
+export declare function jetonRecipients(term: unknown, id?: string): Promise<{
+    rows: {
+        id: string;
+        name: string;
+        username: string;
+        studentNumber: string | null;
+    }[];
+    more: boolean;
+}>;
 export declare function accountRows(input: Input, pending: boolean): Promise<ControlPage>;
 export declare function comments(input: Input): Promise<ControlPage>;
 export declare function presentations(input: Input): Promise<ControlPage>;

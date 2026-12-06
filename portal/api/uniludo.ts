@@ -1,12 +1,13 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { accountForChat } from '../server/account-actions.js';
-import { equalSecret, field, limit, PortalError, query, readBody, reply, rpc, setting, uuidPattern } from '../server/portal-store.js';
+import { equalSecret, field, limit, MissingFunctionError, PortalError, query, readBody, reply, rpc, setting, uuidPattern } from '../server/portal-store.js';
 import { telegramIdentity } from '../server/telegram-identity.js';
 import { TEAM_ORDER, type TeamId } from '../uniludo/constants.js';
 import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, rollDice, type GameConfig } from '../uniludo/rules.js';
 import type { RankedMatch, RankingRow } from '../uniludo/service.js';
 import { onlineGame, synchronizedRoomActions } from '../server/uniludo-online.js';
 import { notifyServiceAccess } from '../server/service-access-notices.js';
+import { controlCenterOrigin } from '../server/control-center.js';
 
 const origin = 'https://ieaum.ir';
 const noAccount = 'برای بازی، حساب فعال IEAUM را به همین تلگرام متصل کنید.';
@@ -63,7 +64,9 @@ export default {
   async fetch(request: Request) {
     try {
       if (request.method !== 'POST') return reply({error: 'درخواست معتبر نیست.'}, 405);
-      if (request.headers.get('origin') !== origin || request.headers.get('sec-fetch-site') === 'cross-site') {
+      const requestOrigin = process.env.VERCEL_ENV === 'preview' && process.env.CONTROL_CENTER_ORIGIN
+        ? controlCenterOrigin() : origin;
+      if (request.headers.get('origin') !== requestOrigin || request.headers.get('sec-fetch-site') === 'cross-site') {
         return reply({error: 'درخواست معتبر نیست.'}, 403);
       }
       if (setting('PORTAL_ENABLED') !== 'true') return reply({error: 'بازی فعلاً در دسترس نیست.'}, 503);
@@ -89,7 +92,11 @@ export default {
       if (!account?.active || account.id !== profileId) return reply({error: noAccount}, 403);
       if (action === 'ranking') {
         const sort = body.sort === 'wins' || body.sort === 'games' ? body.sort : 'points';
-        const ranking = await rpc<RankingRow[]>('portal_uniludo_leaderboard', {p_profile: profileId, p_sort: sort});
+        const parameters = {p_profile: profileId, p_sort: sort};
+        const ranking = await rpc<RankingRow[]>('portal_uniludo_leaderboard_with_grants', parameters).catch((error) => {
+          if (!(error instanceof MissingFunctionError)) throw error;
+          return rpc<RankingRow[]>('portal_uniludo_leaderboard',parameters);
+        });
         return reply({ranking: body.sort === undefined ? ranking.map(row => ({...row, username:row.name})) : ranking});
       }
       if (action.startsWith('room-')) {

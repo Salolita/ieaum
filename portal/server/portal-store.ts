@@ -14,6 +14,9 @@ export class PortalError extends Error {
 export class MissingRelationError extends PortalError {
   constructor() { super(503, 'بخش جدید هنوز در پایگاه داده آماده نشده است.'); }
 }
+export class MissingFunctionError extends PortalError {
+  constructor() { super(503, 'بخش جدید هنوز در پایگاه داده آماده نشده است.'); }
+}
 
 export class AuthAccountExists extends PortalError {
   constructor() { super(409, 'این نام کاربری قبلاً ثبت شده است.'); }
@@ -38,6 +41,8 @@ export async function supabase<T>(path: string, method = 'GET', body?: unknown, 
     method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) {
+    if (response.status === 404 && path.startsWith('/rest/v1/rpc/')
+      && (await response.json().catch(() => null))?.code === 'PGRST202') throw new MissingFunctionError();
     if (response.status === 404 && /^\/rest\/v1\/[a-z_]+\?/.test(path)
       && (await response.json().catch(() => null))?.code === 'PGRST205') throw new MissingRelationError();
     if (response.status === 409) throw new PortalError(409, 'این درخواست قبلاً ثبت شده یا یکی از مشخصات تکراری است.');

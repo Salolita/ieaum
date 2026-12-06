@@ -4,7 +4,7 @@ import { notesLabel } from '../notes.js';
 import { talentTitle } from '../talent/catalog.js';
 import { uniLudoLabel } from '../uniludo/service.js';
 import type { ReviewCallback } from './account-review.js';
-import { limit, query, supabase } from './portal-store.js';
+import { limit, query, rpc, supabase } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
 
 export const serviceAccessLabel = 'اعلان ورود به سرویس‌ها';
@@ -15,6 +15,7 @@ const serviceNames = {
 };
 export type ServiceTarget = keyof typeof serviceNames;
 export const serviceTarget = (value: string): value is ServiceTarget => Object.hasOwn(serviceNames,value);
+export const usageServices = Object.entries(serviceNames).filter(([key]) => key !== 'panel');
 
 async function isEnabled(chat: string) {
   const [preference] = await query<{enabled:boolean}[]>(table,{chat_id:'eq.'+chat,select:'enabled',limit:'1'});
@@ -22,6 +23,12 @@ async function isEnabled(chat: string) {
 }
 
 export async function notifyServiceAccess(profileId: string, chat: string | null | undefined, target: ServiceTarget) {
+  const record = target === 'panel' ? Promise.resolve()
+    : rpc('portal_record_service_usage',{p_profile:profileId,p_service:target}).catch(() => {});
+  await Promise.all([record,deliverServiceNotice(profileId,chat,target)]);
+}
+
+async function deliverServiceNotice(profileId: string, chat: string | null | undefined, target: ServiceTarget) {
   if (!chat) return;
   try {
     if (!await isEnabled(chat)) return;

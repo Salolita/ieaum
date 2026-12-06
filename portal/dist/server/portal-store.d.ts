@@ -13,6 +13,9 @@ export declare class PortalError extends Error {
 export declare class MissingRelationError extends PortalError {
     constructor();
 }
+export declare class MissingFunctionError extends PortalError {
+    constructor();
+}
 export declare class AuthAccountExists extends PortalError {
     constructor();
 }

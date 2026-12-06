@@ -7,12 +7,14 @@ import { andazReport } from "./andaz-report.js";
 import * as data from "./control-center-data.js";
 import { loadHomeContent, saveHomeContent } from "./home-content.js";
 import { readNotesLink, storeNotesLink, validNotesLink } from "./notes-bot.js";
-import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting } from "./portal-store.js";
+import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, uuidPattern } from "./portal-store.js";
 import { controlCenterQuizAction } from "./portal-quizzes.js";
 import { managementOwner } from "./presence.js";
 import { moderateComment } from "./site-comments.js";
 import { loadContactContent, saveContactContent } from "./site-contacts.js";
 import { moderatePresentation } from "./site-management.js";
+import { grantJetons } from "./manual-jetons.js";
+import { telegram } from "./telegram-delivery.js";
 const quizActions = /* @__PURE__ */ new Set([
   "quiz:list",
   "quiz:create",
@@ -65,6 +67,23 @@ async function perform(profile, body) {
   const action = field(body, "action");
   if (quizActions.has(action)) return reply(await controlCenterQuizAction(action, body, profile));
   switch (action) {
+    case "dashboard:entered":
+      try {
+        await limit("control-center-entry:" + profile.id, 12);
+        await telegram("sendMessage", { chat_id: ownerTelegram, text: "\u0648\u0627\u0631\u062F \u062F\u0627\u0634\u0628\u0648\u0631\u062F \u0645\u062F\u06CC\u0631\u06CC\u062A \u062C\u0627\u0645\u0639 IEAUM \u0634\u062F\u06CC\u062F.", protect_content: true });
+      } catch {
+      }
+      return reply({ ok: true });
+    case "usage":
+      return reply(await data.serviceUsage(body.range));
+    case "jetons:recipients":
+      await limit("control-center-jeton-search:" + profile.id, 40);
+      return reply(await data.jetonRecipients(body.search));
+    case "jetons:grant":
+      if (typeof body.requestId !== "string" || !uuidPattern.test(body.requestId)) {
+        throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647\u0654 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+      }
+      return reply(await grantJetons(ownerTelegram, data.requireId(body), body.amount, "site", body.requestId));
     case "overview":
       return reply(await data.overview(body.range));
     case "home:read":

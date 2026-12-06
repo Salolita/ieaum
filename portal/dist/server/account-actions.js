@@ -2,6 +2,8 @@ import { admins, reviewStatusText } from "./account-review.js";
 import { PortalError, query, rpc, uuidPattern, write } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 import { jalaliDateLabel } from "../client/utils/jalali.js";
+import { jetonGrantLabel } from "../jetons.js";
+import { managementOwner } from "./presence.js";
 const profileLabel = "\u0646\u0645\u0627\u06CC\u0647 \u0645\u0646";
 const statusLabel = "\u0648\u0636\u0639\u06CC\u062A \u062D\u0633\u0627\u0628 \u0648 \u0627\u062A\u0635\u0627\u0644 \u062A\u0644\u06AF\u0631\u0627\u0645";
 const resetLabel = "\u0641\u0631\u0627\u0645\u0648\u0634\u06CC \u0631\u0645\u0632 \u0639\u0628\u0648\u0631";
@@ -93,7 +95,8 @@ async function showProfile(chat, account, editUrl) {
   await send(chat, details.join("\n"), { inline_keyboard: [
     ...account.active ? [[{ text: "\u0648\u06CC\u0631\u0627\u06CC\u0634 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628", web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: "acct:withdraw" }]] : [],
     items,
-    ...account.active ? [[{ text: resetLabel, callback_data: "acct:reset" }]] : []
+    ...account.active ? [[{ text: resetLabel, callback_data: "acct:reset" }]] : [],
+    ...account.active && chat === managementOwner().telegram ? [[{ text: jetonGrantLabel, callback_data: "jeton:open" }]] : []
   ] });
 }
 async function manageAccountRow(chat, id) {
