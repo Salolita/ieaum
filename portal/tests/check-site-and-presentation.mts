@@ -179,7 +179,8 @@ assert.equal((await owner('participants', undefined, ownerSession)).status, 200)
 const moderatorSession = 'L'.repeat(32);
 const roster = await (await owner('participants', undefined, moderatorSession)).json();
 assert.deepEqual(roster.participants.map(({ name }) => name), [applicant.name]);
-assert.equal(roster.participants[0].studentNumber, '404123456');
+assert.ok(!('studentNumber' in roster.participants[0]));
+assert.ok(!JSON.stringify(roster).includes('404123456'));
 assert.equal(roster.participants[0].active, true);
 assert.ok(!JSON.stringify(roster).includes(nextEntry.access));
 const removal = { participantId: roster.participants[0].id, runId: roster.runId };
@@ -189,6 +190,7 @@ const removed = (await (await owner('remove-participant', removal, moderatorSess
 assert.equal(removed.length, 1);
 assert.equal(removed[0].id, null);
 assert.equal(removed[0].active, false);
+assert.ok(!('studentNumber' in removed[0]));
 assert.equal((await presentation('state', undefined, nextEntry.access)).status, 401);
 assert.equal((await presentation('join', again)).status, 403);
 

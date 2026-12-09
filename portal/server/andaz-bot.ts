@@ -5,7 +5,7 @@ import {readAndaz, setAndazCourse} from './andaz-store.js';
 import {limit} from './portal-store.js';
 import {requireMembership} from './required-channels.js';
 import {telegram} from './telegram-delivery.js';
-import {notifyServiceAccess} from './service-access-notices.js';
+import {notifyServiceAccess, recordServiceTime} from './service-access-notices.js';
 
 type Button = {text: string; callback_data: string};
 const button = (text: string, action: string): Button => ({text,callback_data:'andaz:' + action});
@@ -40,6 +40,7 @@ export async function andazCallback(callback: ReviewCallback) {
     return;
   }
   await limit('andaz:telegram:' + chat,200);
+  const serviceTime = recordServiceTime(account.id, 'andaz', 'bot');
   let categoryIndex = Number(value);
   let page = Number(number ?? 0);
   const course = coursesById.get(value);
@@ -49,7 +50,7 @@ export async function andazCallback(callback: ReviewCallback) {
     page = Math.floor(courses.filter(item => item.category === course.category).findIndex(item => item.id === course.id) / pageSize);
     if (action === 'set') await setAndazCourse(account.id,course.id,Number(number));
   }
-  const passed = await readAndaz(account.id);
+  const [passed] = await Promise.all([readAndaz(account.id), serviceTime]);
   if (action === 'start') {
     await render(andazTitle + '\n\n' + andazSummary(passed) + '\n\nبرای انتخاب یا ویرایش درس‌ها، یک دسته رو باز کن.',
       [...andazCategories.map((category,index) => [button(category.title,'list:' + index + ':0')]),

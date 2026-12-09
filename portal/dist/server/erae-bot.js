@@ -5,6 +5,7 @@ import { issueLoginLink } from "./portal-entry.js";
 import { limit, uuidPattern } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 import { automationReady } from "./weekly-worker.js";
+import { recordServiceTime } from "./service-access-notices.js";
 import { ownerTelegram } from "./presence.js";
 const myPresentationsLabel = "\u0627\u0631\u0627\u0626\u0647\u200C\u0647\u0627\u06CC \u0645\u0646";
 const titlePrompt = "\u0639\u0646\u0648\u0627\u0646 \u062C\u062F\u06CC\u062F \u0627\u0631\u0627\u0626\u0647 \u0631\u0627 \u062F\u0631 \u067E\u0627\u0633\u062E \u0628\u0647 \u0647\u0645\u06CC\u0646 \u067E\u06CC\u0627\u0645 \u0628\u0646\u0648\u06CC\u0633\u06CC\u062F.";
@@ -31,7 +32,7 @@ async function presentationMenu(chat, account) {
 async function showPresentations(chat) {
   const account = await accountForChat(chat);
   if (!account?.active) return unavailableAccount(chat, account);
-  const rooms = await ownedPresentations(account.id);
+  const [rooms] = await Promise.all([ownedPresentations(account.id), recordServiceTime(account.id, "presentation", "bot")]);
   await send(chat, rooms.length ? "\u0627\u0631\u0627\u0626\u0647\u0654 \u0645\u0648\u0631\u062F\u0646\u0638\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F." : "\u0647\u0646\u0648\u0632 \u0627\u0631\u0627\u0626\u0647\u200C\u0627\u06CC \u0646\u062F\u0627\u0631\u06CC\u062F.", {
     inline_keyboard: rooms.map((room) => [button(room.moderation_disabled ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \xB7 " + room.title : room.title, "open", room.id)])
   });
@@ -49,7 +50,8 @@ async function handlePresentationCallback(callback) {
   if (!uuidPattern.test(id ?? "")) return answer("\u0627\u0631\u0627\u0626\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   const account = await accountForChat(chat);
   const [room] = account?.active ? await ownedPresentations(account.id, id, operation === "links") : [];
-  if (!room) return answer("\u0627\u06CC\u0646 \u0627\u0631\u0627\u0626\u0647 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+  if (!account || !room) return answer("\u0627\u06CC\u0646 \u0627\u0631\u0627\u0626\u0647 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+  await recordServiceTime(account.id, "presentation", "bot");
   if (room.moderation_disabled && operation !== "delete" && operation !== "purge") return answer("\u0627\u06CC\u0646 \u0627\u0631\u0627\u0626\u0647 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631 IEAUM \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
   if (operation === "open") {
     const [entry, autoDelete] = await Promise.all([issueLoginLink(account.id, chat, "presentation"), automationReady()]);

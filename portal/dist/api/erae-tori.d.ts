@@ -1,7 +1,7 @@
-import type { Attendee } from '../client/utils/erae-attendance.js';
+import type { ManagedAttendee } from '../client/utils/erae-attendance.js';
 export declare function controlCenterPresentationRoster(id: string, data?: Record<string, unknown>): Promise<{
     runId: string;
-    participants: Attendee[];
+    participants: ManagedAttendee[];
 }>;
 declare const _default: {
     fetch(request: Request): Promise<Response>;

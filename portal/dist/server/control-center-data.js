@@ -49,6 +49,13 @@ async function serviceUsage(range) {
   });
   return { eligible, services: usageServices.map(([service, label2]) => ({ service, label: label2, users: counts[service] ?? 0 })) };
 }
+async function serviceTimeUsage(range) {
+  const days = range === "all" ? null : typeof range === "string" && Object.hasOwn(rangeDays, range) ? rangeDays[range] : void 0;
+  if (days === void 0) throw new PortalError(422, "\u0628\u0627\u0632\u0647\u0654 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  const counts = await rpc("portal_service_time_summary", { p_days: days });
+  const empty = { users: 0, webSeconds: 0, botSeconds: 0, estimatedSeconds: 0, attendances: 0 };
+  return { services: usageServices.map(([service, label2]) => ({ service, label: label2, ...counts[service] ?? empty })) };
+}
 function rangeFilter(value, column) {
   const days = rangeDays[value];
   if (!Number.isInteger(days)) throw new PortalError(422, "\u0628\u0627\u0632\u0647\u0654 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
@@ -429,6 +436,7 @@ export {
   recentActivities,
   requireId,
   serviceHealth,
+  serviceTimeUsage,
   serviceUsage,
   talent,
   telegramStatus

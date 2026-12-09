@@ -1,4 +1,4 @@
-import { type ControlActivity, type ControlMetric, type ControlPage, type ControlRange, type ControlRow, type ControlUsage } from '../control-center.js';
+import { type ControlActivity, type ControlMetric, type ControlPage, type ControlRange, type ControlRow, type ControlUsage, type ControlServiceTime, type ControlUsageTime } from '../control-center.js';
 import { availableRoom } from './erae-owner.js';
 import { currentWeek } from './bot-services.js';
 import { liveCodeUrl } from '../live-code.js';
@@ -37,6 +37,14 @@ export async function serviceUsage(range: unknown): Promise<ControlUsage> {
     p_days:rangeDays[range as ControlRange],
   });
   return {eligible,services:usageServices.map(([service,label])=>({service,label,users:counts[service]??0}))};
+}
+export async function serviceTimeUsage(range: unknown): Promise<ControlUsageTime> {
+  const days = range === 'all' ? null : typeof range === 'string' && Object.hasOwn(rangeDays, range)
+    ? rangeDays[range as ControlRange] : undefined;
+  if (days === undefined) throw new PortalError(422,'بازهٔ گزارش معتبر نیست.');
+  const counts = await rpc<Record<string, ControlServiceTime>>('portal_service_time_summary', {p_days:days});
+  const empty = {users:0,webSeconds:0,botSeconds:0,estimatedSeconds:0,attendances:0};
+  return {services:usageServices.map(([service,label])=>({service,label,...(counts[service]??empty)}))};
 }
 function rangeFilter(value: unknown, column: string): Filters {
   const days = rangeDays[value as ControlRange];

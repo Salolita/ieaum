@@ -72,7 +72,7 @@ function roomCard(room: Room) {
           const li = document.createElement('li');
           li.className = 'actions';
           const name = document.createElement('span');
-          name.textContent = [item.studentNumber, item.name, attendanceDuration(item.seconds), attendanceStatus(item.active)].filter(Boolean).join(' · ');
+          name.textContent = [item.name, attendanceDuration(item.seconds), attendanceStatus(item.active)].filter(Boolean).join(' · ');
           const remove = document.createElement('button');
           remove.type = 'button'; remove.className = 'button secondary'; remove.textContent = 'حذف از این اجرا';
           remove.addEventListener('click', () => {

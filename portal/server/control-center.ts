@@ -1,5 +1,5 @@
 import { controlCenterPresentationRoster } from '../api/erae-tori.js';
-import { attendanceStatus } from '../client/utils/erae-attendance.js';
+import { attendanceAccountStatus, attendanceStatus } from '../client/utils/erae-attendance.js';
 import { csvText } from '../client/utils/csv.js';
 import { changeAccountAccess } from './account-actions.js';
 import { reviewAccountApplication } from './account-review.js';
@@ -73,6 +73,7 @@ async function perform(profile: Profile, body: Record<string, unknown>): Promise
       }
       return reply({ok:true});
     case 'usage': return reply(await data.serviceUsage(body.range));
+    case 'usage:time': return reply(await data.serviceTimeUsage(body.range));
     case 'jetons:recipients':
       await limit('control-center-jeton-search:'+profile.id,40);
       return reply(await data.jetonRecipients(body.search));
@@ -123,9 +124,9 @@ async function perform(profile: Profile, body: Record<string, unknown>): Promise
       const roster = await controlCenterPresentationRoster(data.requireId(body),action==='presentation:remove'?body:undefined);
       if (action !== 'presentation:attendance') return reply(roster);
       const rows = roster.participants.map(row => [
-        row.studentNumber??'',row.name,row.seconds??'',attendanceStatus(row.active),
+        row.studentNumber??'',row.name,row.seconds??'',attendanceStatus(row.active),attendanceAccountStatus(row.accountStatus),
       ]);
-      return new Response(csvText([['شمارهٔ دانشجویی','نام','مدت حضور (ثانیه)','وضعیت'],...rows]),{
+      return new Response(csvText([['شمارهٔ دانشجویی','نام','مدت حضور (ثانیه)','وضعیت','حساب در پلتفرم'],...rows]),{
         headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="erae-tori-attendance.csv"','Referrer-Policy':'no-referrer'},
       });
     }

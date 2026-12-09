@@ -134,7 +134,27 @@ async function presentationRoster(room, data) {
 async function controlCenterPresentationRoster(id, data) {
   if (!uuidPattern.test(id)) return fail(404, "\u0627\u0631\u0627\u0626\u0647 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
   const room = await load({ id: "eq." + id });
-  return presentationRoster(room, data);
+  const result = await presentationRoster(room, data);
+  const numbers = [...new Set(result.participants.flatMap((row) => {
+    const number = studentNumber(row.studentNumber ?? "");
+    return /^[0-9]{6,20}$/.test(number) ? [number] : [];
+  }))];
+  const matched = /* @__PURE__ */ new Set();
+  for (let offset = 0; offset < numbers.length; offset += 100) {
+    const students = await query("portal_profiles", {
+      role: "eq.student",
+      student_number: "in.(" + numbers.slice(offset, offset + 100).join(",") + ")",
+      select: "student_number"
+    });
+    for (const student of students) matched.add(student.student_number);
+  }
+  return {
+    runId: result.runId,
+    participants: result.participants.map((row) => {
+      const number = studentNumber(row.studentNumber ?? "");
+      return { ...row, accountStatus: !/^[0-9]{6,20}$/.test(number) ? "unknown" : matched.has(number) ? "found" : "missing" };
+    })
+  };
 }
 async function image(roomId, page) {
   const [record] = await query("erae_images", { room_id: `eq.${roomId}`, page: `eq.${page}`, select: "jpeg" });
@@ -337,7 +357,14 @@ var erae_tori_default = {
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room2 = await load({ id: `eq.${roomId}` });
         if (!ownerAccount(profile) && (!get || room2.owner_id !== profile.id)) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0641\u0647\u0631\u0633\u062A \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
-        return reply(await presentationRoster(room2, get ? void 0 : await readBody(request, 2e3)));
+        const { runId: runId2, participants } = await presentationRoster(room2, get ? void 0 : await readBody(request, 2e3));
+        return reply({ runId: runId2, participants: participants.map(({ id, name, seconds, active, answered }) => ({
+          id,
+          name,
+          seconds,
+          active,
+          answered
+        })) });
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });
       if (!get && action === "delete") return reply({ ok: Boolean((await deletePresentation(profile.id, roomId)).length) });

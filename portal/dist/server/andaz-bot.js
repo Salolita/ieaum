@@ -4,7 +4,7 @@ import { readAndaz, setAndazCourse } from "./andaz-store.js";
 import { limit } from "./portal-store.js";
 import { requireMembership } from "./required-channels.js";
 import { telegram } from "./telegram-delivery.js";
-import { notifyServiceAccess } from "./service-access-notices.js";
+import { notifyServiceAccess, recordServiceTime } from "./service-access-notices.js";
 const button = (text, action) => ({ text, callback_data: "andaz:" + action });
 const startButtons = [[button(andazStartLabel, "start")]];
 const pageSize = 5;
@@ -38,6 +38,7 @@ async function andazCallback(callback) {
     return;
   }
   await limit("andaz:telegram:" + chat, 200);
+  const serviceTime = recordServiceTime(account.id, "andaz", "bot");
   let categoryIndex = Number(value);
   let page = Number(number ?? 0);
   const course = coursesById.get(value);
@@ -47,7 +48,7 @@ async function andazCallback(callback) {
     page = Math.floor(courses.filter((item) => item.category === course.category).findIndex((item) => item.id === course.id) / pageSize);
     if (action === "set") await setAndazCourse(account.id, course.id, Number(number));
   }
-  const passed = await readAndaz(account.id);
+  const [passed] = await Promise.all([readAndaz(account.id), serviceTime]);
   if (action === "start") {
     await render(
       andazTitle + "\n\n" + andazSummary(passed) + "\n\n\u0628\u0631\u0627\u06CC \u0627\u0646\u062A\u062E\u0627\u0628 \u06CC\u0627 \u0648\u06CC\u0631\u0627\u06CC\u0634 \u062F\u0631\u0633\u200C\u0647\u0627\u060C \u06CC\u06A9 \u062F\u0633\u062A\u0647 \u0631\u0648 \u0628\u0627\u0632 \u06A9\u0646.",

@@ -36,7 +36,7 @@ function setting(name) {
 function equalSecret(left, right) {
   return timingSafeEqual(Buffer.from(digest(left)), Buffer.from(digest(right)));
 }
-async function supabase(path, method = "GET", body, publicKey = false, userToken, preference) {
+async function supabase(path, method = "GET", body, publicKey = false, userToken, preference, timeout = 7e3) {
   const key = setting(publicKey ? "SUPABASE_PUBLIC_KEY" : "SUPABASE_SECRET_KEY");
   const headers = { apikey: key, "Content-Type": "application/json", Prefer: "return=representation" };
   if (preference) headers.Prefer += `, ${preference}`;
@@ -45,7 +45,7 @@ async function supabase(path, method = "GET", body, publicKey = false, userToken
     method,
     headers,
     body: body === void 0 ? void 0 : JSON.stringify(body),
-    signal: AbortSignal.timeout(7e3)
+    signal: AbortSignal.timeout(timeout)
   });
   if (!response.ok) {
     if (response.status === 404 && path.startsWith("/rest/v1/rpc/") && (await response.json().catch(() => null))?.code === "PGRST202") throw new MissingFunctionError();
@@ -70,7 +70,7 @@ function query(table, filters = {}) {
 function write(table, method, body, filters = {}) {
   return supabase(`/rest/v1/${table}?${new URLSearchParams(filters)}`, method, body);
 }
-const rpc = (name, body) => supabase(`/rest/v1/rpc/${name}`, "POST", body);
+const rpc = (name, body, timeout) => supabase(`/rest/v1/rpc/${name}`, "POST", body, false, void 0, void 0, timeout);
 async function limit(bucket, max) {
   if (!await rpc("portal_rate_limit", { p_bucket: digest(bucket), p_limit: max })) {
     throw new PortalError(429, "\u062A\u0639\u062F\u0627\u062F \u062A\u0644\u0627\u0634\u200C\u0647\u0627 \u0632\u06CC\u0627\u062F \u0627\u0633\u062A. \u0686\u0646\u062F \u062F\u0642\u06CC\u0642\u0647 \u062F\u06CC\u06AF\u0631 \u062F\u0648\u0628\u0627\u0631\u0647 \u0627\u0645\u062A\u062D\u0627\u0646 \u06A9\u0646\u06CC\u062F.");

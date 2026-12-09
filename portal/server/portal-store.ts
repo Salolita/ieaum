@@ -32,13 +32,13 @@ export function equalSecret(left: string, right: string) {
   return timingSafeEqual(Buffer.from(digest(left)), Buffer.from(digest(right)));
 }
 
-export async function supabase<T>(path: string, method = 'GET', body?: unknown, publicKey = false, userToken?: string, preference?: string): Promise<T> {
+export async function supabase<T>(path: string, method = 'GET', body?: unknown, publicKey = false, userToken?: string, preference?: string, timeout = 7000): Promise<T> {
   const key = setting(publicKey ? 'SUPABASE_PUBLIC_KEY' : 'SUPABASE_SECRET_KEY');
   const headers: Record<string, string> = { apikey: key, 'Content-Type': 'application/json', Prefer: 'return=representation' };
   if (preference) headers.Prefer += `, ${preference}`;
   if (userToken || key.startsWith('eyJ')) headers.Authorization = `Bearer ${userToken ?? key}`;
   const response = await fetch(setting('SUPABASE_URL').replace(/\/$/, '') + path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(7000),
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
     if (response.status === 404 && path.startsWith('/rest/v1/rpc/')
@@ -68,7 +68,7 @@ export function write<T>(table: string, method: string, body?: unknown, filters:
   return supabase<T>(`/rest/v1/${table}?${new URLSearchParams(filters)}`, method, body);
 }
 
-export const rpc = <T>(name: string, body: unknown) => supabase<T>(`/rest/v1/rpc/${name}`, 'POST', body);
+export const rpc = <T>(name: string, body: unknown, timeout?: number) => supabase<T>(`/rest/v1/rpc/${name}`, 'POST', body, false, undefined, undefined, timeout);
 
 export async function limit(bucket: string, max: number) {
   if (!await rpc<boolean>('portal_rate_limit', { p_bucket: digest(bucket), p_limit: max })) {

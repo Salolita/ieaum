@@ -22,6 +22,13 @@ async function isEnabled(chat: string) {
   return preference?.enabled ?? true;
 }
 
+export function recordServiceTime(profileId: string, target: ServiceTarget, source: 'web' | 'bot' | 'miniapp', baseline = false) {
+  if (target === 'panel') return Promise.resolve();
+  return rpc('portal_service_time_pulse', {
+    p_profile: profileId, p_service: target, p_source: source, p_baseline: baseline,
+  }, 600).catch(() => undefined);
+}
+
 export async function notifyServiceAccess(profileId: string, chat: string | null | undefined, target: ServiceTarget) {
   const record = target === 'panel' ? Promise.resolve()
     : rpc('portal_record_service_usage',{p_profile:profileId,p_service:target}).catch(() => {});

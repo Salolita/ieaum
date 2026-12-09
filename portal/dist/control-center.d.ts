@@ -13,6 +13,19 @@ export type ControlPage = {
     observedAt?: string;
 };
 export type ControlRange = 'today' | '7d' | '30d' | '90d';
+export type ControlServiceTime = {
+    users: number;
+    webSeconds: number;
+    botSeconds: number;
+    estimatedSeconds: number;
+    attendances: number;
+};
+export type ControlUsageTime = {
+    services: ({
+        service: string;
+        label: string;
+    } & ControlServiceTime)[];
+};
 export type ControlUsage = {
     eligible: number;
     services: {

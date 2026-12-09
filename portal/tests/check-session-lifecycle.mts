@@ -9,7 +9,9 @@ const migrations = [
   '202611130001_portal', '202611140004_quiz_timing', '202611180001_bot_services', '202611180002_erae_tori',
   '202611190001_presentations_and_week', '202611250003_site_comments_and_review_delivery', '202611250004_presence_and_moderation',
   '202611280001_uniludo_ranked', '202611280002_uniludo_online', '202611280005_uniludo_turn_timing',
+  '202611280004_andaz_courses', '202611290001_talent', '202612070001_service_usage_and_jetons',
   '202612020001_quiz_management', '202612020002_presentation_lifecycle', '202612020004_uniludo_room_reliability',
+  '202612090001_service_usage_time',
 ];
 const ids = Array.from({length: 9}, (_, index) => '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'));
 const scalar = async (sql: string, params: unknown[] = []) => (await db.query<{ value: any }>(sql, params)).rows[0]?.value;
@@ -18,7 +20,8 @@ const room = (id: string, roomId: string | null, action: string, data = {}) =>
 
 try {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
-    create schema auth; create table auth.users(id uuid primary key,raw_app_meta_data jsonb default '{}'::jsonb);`);
+    create schema auth; create table auth.users(id uuid primary key,raw_app_meta_data jsonb default '{}'::jsonb);
+    create table public.portal_bot_contacts(chat_id text primary key,active boolean not null,observed_at timestamptz not null);`);
   for (const migration of migrations) await db.exec(await readFile(new URL('../supabase/migrations/' + migration + '.sql', import.meta.url), 'utf8'));
   await db.exec(`create schema cron; create schema net; create schema vault;
     create table cron.job(name text, cron_expression text, command text);
@@ -68,6 +71,27 @@ try {
   await db.exec("update public.erae_attendance set active_since = now()-interval '10 seconds'");
   await pulse('guest');
   assert.equal(await scalar('select seconds::int as value from public.erae_attendance'),10);
+  await db.query("insert into public.portal_andaz_passed_courses values ($1,'1','1',3)",[ids[2]]);
+  await db.query(`insert into public.portal_service_time(day,profile_id,service,source,last_seen)
+    select (now() at time zone 'Asia/Tehran')::date,$1,'andaz',source,now()-interval '30 seconds'
+    from unnest(array['web','bot']) source`, [ids[2]]);
+  await db.exec('grant select (profile_id, completed_at) on public.portal_uniludo_room_results to service_role');
+  await db.exec('set role service_role');
+  const recordTime = (source:string) => scalar("select public.portal_service_time_pulse($1,'andaz',$2,false) as value",[ids[2],source]);
+  await recordTime('web');
+  await recordTime('web'); // Concurrent tabs cannot bank another interval.
+  await recordTime('bot');
+  const usage = await scalar('select public.portal_service_time_summary(null) as value');
+  assert.deepEqual(usage.presentation,{users:1,webSeconds:10,botSeconds:0,estimatedSeconds:300,attendances:1});
+  assert.deepEqual(usage.andaz,{users:1,webSeconds:30,botSeconds:30,estimatedSeconds:60,attendances:0});
+  assert.equal((await scalar('select public.portal_service_time_summary(1) as value')).andaz.estimatedSeconds,0);
+  await db.exec('reset role');
+  for (const role of ['anon','authenticated']) {
+    await db.exec('set role '+role);
+    await assert.rejects(db.query('select public.portal_service_time_summary(null)'),{code:'42501'});
+    await assert.rejects(db.query('select * from public.portal_service_time'),{code:'42501'});
+    await db.exec('reset role');
+  }
   const warning = await scalar("select to_jsonb(n) as value from public.erae_claim_expiry_notices() n");
   assert.equal(warning.kind,'warning');
   assert.equal(await scalar("select count(*)::int as value from public.erae_claim_expiry_notices()"),0);

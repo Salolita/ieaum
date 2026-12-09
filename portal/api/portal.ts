@@ -13,7 +13,7 @@ import { jalaliToISO } from '../client/utils/jalali.js';
 import { accountForChat, type AccountDetails } from '../server/account-actions.js';
 import { compatibleUsernamePattern, phoneRules, usernamePattern, usernameRules } from '../client/utils/account-fields.js';
 import {readAndaz,setAndazCourse} from '../server/andaz-store.js';
-import {notifyServiceAccess, serviceTarget} from '../server/service-access-notices.js';
+import {notifyServiceAccess, recordServiceTime, serviceTarget} from '../server/service-access-notices.js';
 
 async function endPreviousSession(request: Request) {
   const previous = cookieValue(request);
@@ -92,12 +92,13 @@ export default {
       const body = await readBody(request);
       const action = field(body, 'action');
       const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-      if (action === 'service:opened') {
+      if (action === 'service:opened' || action === 'service:time') {
         const target = field(body, 'target');
         if (!serviceTarget(target)) throw new PortalError(400, 'سرویس معتبر نیست.');
         const profile = await currentProfile(request);
         if (!profile) throw new PortalError(401, 'ابتدا وارد حساب IEAUM شوید.');
-        await notifyServiceAccess(profile.id,profile.telegram_id,target);
+        if (action === 'service:time') await recordServiceTime(profile.id, target, 'web', body.baseline === true);
+        else await notifyServiceAccess(profile.id,profile.telegram_id,target);
         return reply({ ok: true });
       }
       if (action === 'profile:get' || action === 'profile:save' || action === 'profile:password') {

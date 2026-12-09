@@ -21,10 +21,10 @@ export declare class AuthAccountExists extends PortalError {
 }
 export declare function setting(name: string): string;
 export declare function equalSecret(left: string, right: string): boolean;
-export declare function supabase<T>(path: string, method?: string, body?: unknown, publicKey?: boolean, userToken?: string, preference?: string): Promise<T>;
+export declare function supabase<T>(path: string, method?: string, body?: unknown, publicKey?: boolean, userToken?: string, preference?: string, timeout?: number): Promise<T>;
 export declare function query<T>(table: string, filters?: Record<string, string>): Promise<T>;
 export declare function write<T>(table: string, method: string, body?: unknown, filters?: Record<string, string>): Promise<T>;
-export declare const rpc: <T>(name: string, body: unknown) => Promise<T>;
+export declare const rpc: <T>(name: string, body: unknown, timeout?: number) => Promise<T>;
 export declare function limit(bucket: string, max: number): Promise<void>;
 export declare function verifyPassword(username: string, password: string): Promise<string>;
 export interface Profile {

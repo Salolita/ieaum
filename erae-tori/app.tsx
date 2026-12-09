@@ -453,9 +453,9 @@ function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }
     </div>
     {error && <p role="alert">{error}</p>}
     {rows?.length ? <div style={{ overflowX: 'auto' }}><table>
-      <thead><tr><th>شمارهٔ دانشجویی</th><th>نام</th><th>مدت حضور</th><th>وضعیت</th></tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={row.studentNumber ?? row.id ?? index}>
-        <td><bdi>{row.studentNumber ?? 'ثبت نشده'}</bdi></td><td>{row.name}</td>
+      <thead><tr><th>نام</th><th>مدت حضور</th><th>وضعیت</th></tr></thead>
+      <tbody>{rows.map((row, index) => <tr key={row.id ?? index}>
+        <td>{row.name}</td>
         <td>{attendanceDuration(row.seconds)}</td><td>{attendanceStatus(row.active)}</td>
       </tr>)}</tbody>
     </table></div> : rows && <p>هنوز شرکت‌کننده‌ای ثبت نشده است.</p>}

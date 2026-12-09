@@ -5,7 +5,7 @@ import { telegramIdentity } from "../server/telegram-identity.js";
 import { TEAM_ORDER } from "../uniludo/constants.js";
 import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, rollDice } from "../uniludo/rules.js";
 import { onlineGame, synchronizedRoomActions } from "../server/uniludo-online.js";
-import { notifyServiceAccess } from "../server/service-access-notices.js";
+import { notifyServiceAccess, recordServiceTime } from "../server/service-access-notices.js";
 import { controlCenterOrigin } from "../server/control-center.js";
 const origin = "https://ieaum.ir";
 const noAccount = "\u0628\u0631\u0627\u06CC \u0628\u0627\u0632\u06CC\u060C \u062D\u0633\u0627\u0628 \u0641\u0639\u0627\u0644 IEAUM \u0631\u0627 \u0628\u0647 \u0647\u0645\u06CC\u0646 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u062A\u0635\u0644 \u06A9\u0646\u06CC\u062F.";
@@ -81,6 +81,10 @@ var uniludo_default = {
       if (synchronizedRoomActions.includes(action)) return await onlineGame(profileId, action, body, chat);
       const account = await accountForChat(chat);
       if (!account?.active || account.id !== profileId) return reply({ error: noAccount }, 403);
+      if (action === "service-time") {
+        await recordServiceTime(profileId, "menchak", "miniapp", body.baseline === true);
+        return reply({ ok: true });
+      }
       if (action === "ranking") {
         const sort = body.sort === "wins" || body.sort === "games" ? body.sort : "points";
         const parameters = { p_profile: profileId, p_sort: sort };

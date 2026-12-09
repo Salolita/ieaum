@@ -43,6 +43,8 @@ export function controlCenterFixture(origin = 'https://ieaum.ir') {
     }
     if(table==='portal_profiles' && filters.get('select')?.includes('passed:'))return Response.json(
       filters.has('id')?[]:[{...profile,student_number:'404000001',passed:[{course_id:'16',credits:3}]}]);
+    if(table==='portal_profiles' && filters.has('student_number'))return Response.json([{student_number:'404000001'}]);
+    if(table==='portal_service_time_summary')return Response.json({presentation:{users:1,webSeconds:150,botSeconds:20,estimatedSeconds:300,attendances:2}});
     if(table==='portal_profiles')return Response.json(pending?[pending]:[]);
     if(table==='portal_reject_account_request'){ if(!pending)return Response.json([]); pending=null!;return Response.json([{recipient:null}]);}
     if(table==='portal_rate_limit')return Response.json(true);
@@ -56,9 +58,13 @@ export function controlCenterFixture(origin = 'https://ieaum.ir') {
     }
     const rows:Record<string,object[]> = {
       portal_home_content:[{body:{heroTitle:'عنوان از پایگاه آزمایشی'}}], portal_site_contacts:[],
-      erae_rooms:[{id:fixtureIds.room, title:'ارائه آزمایشی', owner:profile, published:true, moderation_disabled:false, page_count:2,
+      erae_rooms:[{id:fixtureIds.room, owner_id:profile.id, title:'ارائه آزمایشی', owner:profile, published:true, moderation_disabled:false, page_count:2,
         body:{position:0,furthest:0,players:{},questions:[]}}],
-      erae_attendance:[], portal_presence_events:[{id:'presence-fixture',attendee_name:'آزمایشی',service:'quiz',session_title:'آزمون',created_at:at}],
+      erae_attendance:[
+        {run_id:'initial',student_key:'a',student_number:'404000001',name:'دانشجوی ثبت‌شده',seconds:120,active_since:null},
+        {run_id:'initial',student_key:'b',student_number:'404000002',name:'دانشجوی مهمان',seconds:30,active_since:null},
+        {run_id:'initial',student_key:'c',student_number:null,name:'بدون شماره',seconds:10,active_since:null},
+      ], portal_presence_events:[{id:'presence-fixture',attendee_name:'آزمایشی',service:'quiz',session_title:'آزمون',created_at:at}],
       portal_quizzes:[], portal_quiz_student_groups:[], portal_submissions:[],
       portal_talent_requests:[{id:id(12),title:'پژوهش عملیاتی',state:'open',kind:'course',created_at:at}],
       portal_talent_skills:[{owner_id:id(2),topic_id:'test',title:'تحلیل داده',updated_at:at}],

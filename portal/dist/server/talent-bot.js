@@ -1,5 +1,6 @@
 import { issueLoginLink } from "./portal-entry.js";
 import { limit, rpc, uuidPattern, write } from "./portal-store.js";
+import { recordServiceTime } from "./service-access-notices.js";
 import { telegram } from "./telegram-delivery.js";
 import { talentPath } from "../talent/catalog.js";
 const origin = "https://ieaum.ir";
@@ -26,6 +27,7 @@ async function openTalentChat(chat, id) {
   if (!peer) return false;
   const prompt = await send(chat, relayPrompt, { force_reply: true, selective: true });
   await write("portal_talent_prompts", "POST", { chat_id: chat, message_id: prompt.message_id, request_id: id, sender_id: peer.sender });
+  await recordServiceTime(peer.sender, "talent", "bot");
   return true;
 }
 async function talentCallback(callback) {

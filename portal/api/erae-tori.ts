@@ -5,7 +5,7 @@ import { availableRoom, deletePresentation, editPresentation, expiration, ownedP
 import { ownerAccount, recordDeparture } from '../server/presence.js';
 import { automationReady } from '../server/weekly-worker.js';
 import { deliverPresentationExpiry } from '../server/erae-expiry.js';
-import type { Attendee } from '../client/utils/erae-attendance.js';
+import type { Attendee, ManagedAttendee } from '../client/utils/erae-attendance.js';
 
 interface Room {
   id: string; owner_id: string; join_code: string; admin_digest: string; title: string; caption: string;
@@ -37,7 +37,7 @@ async function roster(room: Room) {
   const players = new Map(Object.entries(room.body.players).map(([key, player]) => [player.studentKey ?? key, {
     id: digest(key), name: player.name, answered: Object.keys(player.answers).length,
   }]));
-  const people = new Map<string, Attendee>();
+  const people = new Map<string, Attendee & { studentNumber: string | null }>();
   const cutoff = Date.now() - 20_000;
   const activeRun = inProgress(room) && !room.moderation_disabled;
   for (let offset = 0; ; offset += 500) {
@@ -122,7 +122,26 @@ async function presentationRoster(room: Room, data?: Record<string, unknown>) {
 export async function controlCenterPresentationRoster(id: string, data?: Record<string, unknown>) {
   if (!uuidPattern.test(id)) return fail(404, 'ارائه پیدا نشد.');
   const room = await load({ id: 'eq.' + id });
-  return presentationRoster(room, data);
+  const result = await presentationRoster(room, data);
+  const numbers = [...new Set(result.participants.flatMap(row => {
+    const number = studentNumber(row.studentNumber ?? '');
+    return /^[0-9]{6,20}$/.test(number) ? [number] : [];
+  }))];
+  const matched = new Set<string>();
+  for (let offset = 0; offset < numbers.length; offset += 100) {
+    const students = await query<{student_number: string}[]>('portal_profiles', {
+      role: 'eq.student', student_number: 'in.(' + numbers.slice(offset, offset + 100).join(',') + ')',
+      select: 'student_number',
+    });
+    for (const student of students) matched.add(student.student_number);
+  }
+  return {
+    runId: result.runId,
+    participants: result.participants.map((row): ManagedAttendee => {
+      const number = studentNumber(row.studentNumber ?? '');
+      return { ...row, accountStatus: !/^[0-9]{6,20}$/.test(number) ? 'unknown' : matched.has(number) ? 'found' : 'missing' };
+    }),
+  };
 }
 
 async function image(roomId: string, page: number) {
@@ -312,7 +331,10 @@ export default {
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room = await load({ id: `eq.${roomId}` });
         if (!ownerAccount(profile) && (!get || room.owner_id !== profile.id)) return fail(403, 'دسترسی به فهرست شرکت‌کنندگان مجاز نیست.');
-        return reply(await presentationRoster(room, get ? undefined : await readBody(request, 2000)));
+        const { runId, participants } = await presentationRoster(room, get ? undefined : await readBody(request, 2000));
+        return reply({ runId, participants: participants.map(({ id, name, seconds, active, answered }) => ({
+          id, name, seconds, active, answered,
+        })) });
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });
       if (!get && action === 'delete') return reply({ ok: Boolean((await deletePresentation(profile.id, roomId)).length) });

@@ -1,4 +1,9 @@
 import { csvText } from "./csv.js";
+const attendanceAccountStatus = (status) => ({
+  found: "\u062D\u0633\u0627\u0628 \u062F\u0627\u0631\u062F",
+  missing: "\u062D\u0633\u0627\u0628 \u0646\u062F\u0627\u0631\u062F",
+  unknown: "\u0634\u0645\u0627\u0631\u0647 \u062B\u0628\u062A \u0646\u0634\u062F\u0647"
+})[status];
 const fa = new Intl.NumberFormat("fa-IR");
 function attendanceDuration(seconds) {
   if (seconds === null) return "\u062B\u0628\u062A \u0646\u0634\u062F\u0647";
@@ -9,8 +14,8 @@ function attendanceStatus(active) {
 }
 function downloadAttendance(rows) {
   const csv = csvText([
-    ["\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC", "\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A"],
-    ...rows.map((row) => [row.studentNumber ?? "", row.name, row.seconds ?? "", attendanceStatus(row.active)])
+    ["\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A"],
+    ...rows.map((row) => [row.name, row.seconds ?? "", attendanceStatus(row.active)])
   ]);
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a");
@@ -20,6 +25,7 @@ function downloadAttendance(rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1e3);
 }
 export {
+  attendanceAccountStatus,
   attendanceDuration,
   attendanceStatus,
   downloadAttendance

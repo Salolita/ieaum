@@ -6,7 +6,7 @@ import { TEAM_ORDER, type TeamId } from '../uniludo/constants.js';
 import { applyMove, chooseBotMove, createInitialMatch, getActivePlayer, getLegalMoves, rollDice, type GameConfig } from '../uniludo/rules.js';
 import type { RankedMatch, RankingRow } from '../uniludo/service.js';
 import { onlineGame, synchronizedRoomActions } from '../server/uniludo-online.js';
-import { notifyServiceAccess } from '../server/service-access-notices.js';
+import { notifyServiceAccess, recordServiceTime } from '../server/service-access-notices.js';
 import { controlCenterOrigin } from '../server/control-center.js';
 
 const origin = 'https://ieaum.ir';
@@ -90,6 +90,10 @@ export default {
       if (synchronizedRoomActions.includes(action)) return await onlineGame(profileId,action,body,chat);
       const account = await accountForChat(chat);
       if (!account?.active || account.id !== profileId) return reply({error: noAccount}, 403);
+      if (action === 'service-time') {
+        await recordServiceTime(profileId, 'menchak', 'miniapp', body.baseline === true);
+        return reply({ok:true});
+      }
       if (action === 'ranking') {
         const sort = body.sort === 'wins' || body.sort === 'games' ? body.sort : 'points';
         const parameters = {p_profile: profileId, p_sort: sort};

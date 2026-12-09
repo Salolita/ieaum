@@ -5,6 +5,7 @@ import { issueLoginLink } from './portal-entry.js';
 import { limit, uuidPattern } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
 import { automationReady } from './weekly-worker.js';
+import { recordServiceTime } from './service-access-notices.js';
 import { ownerTelegram } from './presence.js';
 
 export const myPresentationsLabel = 'ارائه‌های من';
@@ -38,7 +39,7 @@ export async function presentationMenu(chat: string, account?: PresentationAccou
 export async function showPresentations(chat: string) {
   const account = await accountForChat(chat);
   if (!account?.active) return unavailableAccount(chat, account);
-  const rooms = await ownedPresentations(account.id);
+  const [rooms] = await Promise.all([ownedPresentations(account.id),recordServiceTime(account.id,'presentation','bot')]);
   await send(chat, rooms.length ? 'ارائهٔ موردنظر را انتخاب کنید.' : 'هنوز ارائه‌ای ندارید.', {
     inline_keyboard: rooms.map((room) => [button(room.moderation_disabled ? 'غیرفعال · ' + room.title : room.title, 'open', room.id)]),
   });
@@ -54,7 +55,8 @@ export async function handlePresentationCallback(callback: ReviewCallback) {
   if (!uuidPattern.test(id ?? '')) return answer('ارائه معتبر نیست.');
   const account = await accountForChat(chat);
   const [room] = account?.active ? await ownedPresentations(account.id, id, operation === 'links') : [];
-  if (!room) return answer('این ارائه در دسترس نیست.');
+  if (!account || !room) return answer('این ارائه در دسترس نیست.');
+  await recordServiceTime(account.id,'presentation','bot');
   if (room.moderation_disabled && operation !== 'delete' && operation !== 'purge') return answer('این ارائه توسط مدیر IEAUM غیرفعال شده است.');
   if (operation === 'open') {
     const [entry, autoDelete] = await Promise.all([issueLoginLink(account.id, chat, 'presentation'), automationReady()]);

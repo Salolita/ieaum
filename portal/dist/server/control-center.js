@@ -1,5 +1,5 @@
 import { controlCenterPresentationRoster } from "../api/erae-tori.js";
-import { attendanceStatus } from "../client/utils/erae-attendance.js";
+import { attendanceAccountStatus, attendanceStatus } from "../client/utils/erae-attendance.js";
 import { csvText } from "../client/utils/csv.js";
 import { changeAccountAccess } from "./account-actions.js";
 import { reviewAccountApplication } from "./account-review.js";
@@ -77,6 +77,8 @@ async function perform(profile, body) {
       return reply({ ok: true });
     case "usage":
       return reply(await data.serviceUsage(body.range));
+    case "usage:time":
+      return reply(await data.serviceTimeUsage(body.range));
     case "jetons:recipients":
       await limit("control-center-jeton-search:" + profile.id, 40);
       return reply(await data.jetonRecipients(body.search));
@@ -142,9 +144,10 @@ async function perform(profile, body) {
         row.studentNumber ?? "",
         row.name,
         row.seconds ?? "",
-        attendanceStatus(row.active)
+        attendanceStatus(row.active),
+        attendanceAccountStatus(row.accountStatus)
       ]);
-      return new Response(csvText([["\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC", "\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A"], ...rows]), {
+      return new Response(csvText([["\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC", "\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A", "\u062D\u0633\u0627\u0628 \u062F\u0631 \u067E\u0644\u062A\u0641\u0631\u0645"], ...rows]), {
         headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="erae-tori-attendance.csv"', "Referrer-Policy": "no-referrer" }
       });
     }

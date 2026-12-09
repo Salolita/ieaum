@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import api from '../api/erae-session.ts';
+import erae from '../api/erae-tori.ts';
 import { managementOwner, ownerAccount, ownerTelegram } from '../server/presence.ts';
 import { fixtureSessions, controlCenterFixture, fixtureIds } from './fixtures/control-center.mts';
 
@@ -26,7 +27,7 @@ try {
   for (const role of ['student','teacher','detached','inactive']) {
     assert.equal((await invoke(role)).status,403);
     for (const action of ['accounts','andaz:report','comment:delete','health','dashboard:entered','usage','jetons:recipients','jetons:grant',
-      'jetons:debit','talent:topic-add','overview:activities']) {
+      'jetons:debit','talent:topic-add','overview:activities','presentation:participants','presentation:attendance','usage:time']) {
       assert.equal((await invoke(role,{action,format:'passed'},origin,true)).status,403);
     }
   }
@@ -36,6 +37,22 @@ try {
   assert.equal((await invoke(null,{action:'jetons:grant',amount:50})).status,401);
   assert.equal((await invoke('owner',{action:'jetons:grant',id:fixtureIds.room,requestId:fixtureIds.room,amount:6})).status,422);
   assert.equal((await invoke('owner',{action:'usage',range:'constructor'})).status,422);
+  const roster = await ok({action:'presentation:participants',id:fixtureIds.room});
+  assert.deepEqual(roster.participants.map((row:{accountStatus:string})=>row.accountStatus),['found','missing','unknown']);
+  const lookup = fixture.requests.findLast(item=>item.table==='portal_profiles'&&item.filters.has('student_number'));
+  assert.equal(lookup?.filters.get('student_number'),'in.(404000001,404000002)');
+  assert.equal(lookup?.filters.get('role'),'eq.student');
+  assert.equal(lookup?.filters.get('select'),'student_number');
+  const ownerRoster = await erae.fetch(new Request(origin+'/erae-tori/api?action=participants&id='+fixtureIds.room,
+    {headers:{Cookie:'__Host-ieaum='+fixtureSessions.owner}}));
+  assert.equal(ownerRoster.status,200,await ownerRoster.clone().text());
+  const ownerRows = (await ownerRoster.json()).participants;
+  assert.equal(ownerRows.length,3);
+  assert.ok(ownerRows.every((row:object)=>!('studentNumber' in row) && !('accountStatus' in row)));
+  const summary = await ok({action:'usage:time',range:'all'});
+  assert.equal(summary.services.find((row:{service:string})=>row.service==='presentation').webSeconds,150);
+  assert.equal(summary.services.find((row:{service:string})=>row.service==='andaz').estimatedSeconds,0);
+  assert.equal((await invoke('owner',{action:'usage:time',range:'constructor'})).status,422);
   const overview=await ok({action:'overview',range:'7d'});
   assert.equal(overview.metrics.length,6);
   assert.ok(overview.metrics.some(metric=>metric.key==='telegram-inactive'));
@@ -80,6 +97,7 @@ try {
     assert.equal(response.headers.get('Cache-Control'),'private, no-store');
     const csv=new TextDecoder('utf-8',{ignoreBOM:true}).decode(await response.arrayBuffer());
     assert.equal(csv.charCodeAt(0),0xFEFF);
+    if (body.action==='presentation:attendance') assert.ok(csv.includes('"404000001","دانشجوی ثبت‌شده","120","غیرفعال","حساب دارد"'));
   }
   assert.equal((await ok({action:'review:reject',id:fixtureIds.pending})).delivery,'unlinked');
   assert.equal((await ok({action:'account-reviews'})).rows.length,0);

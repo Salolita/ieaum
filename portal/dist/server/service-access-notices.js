@@ -24,6 +24,15 @@ async function isEnabled(chat) {
   const [preference] = await query(table, { chat_id: "eq." + chat, select: "enabled", limit: "1" });
   return preference?.enabled ?? true;
 }
+function recordServiceTime(profileId, target, source, baseline = false) {
+  if (target === "panel") return Promise.resolve();
+  return rpc("portal_service_time_pulse", {
+    p_profile: profileId,
+    p_service: target,
+    p_source: source,
+    p_baseline: baseline
+  }, 600).catch(() => void 0);
+}
 async function notifyServiceAccess(profileId, chat, target) {
   const record = target === "panel" ? Promise.resolve() : rpc("portal_record_service_usage", { p_profile: profileId, p_service: target }).catch(() => {
   });
@@ -76,6 +85,7 @@ async function setServiceAccessPreference(callback) {
 }
 export {
   notifyServiceAccess,
+  recordServiceTime,
   serviceAccessLabel,
   serviceTarget,
   setServiceAccessPreference,
