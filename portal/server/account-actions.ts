@@ -1,9 +1,12 @@
+import { botAllowed, botGrants } from './admin-grants.js';
 import { admins, reviewStatusText, type ReviewCallback } from './account-review.js';
 import { PortalError, query, rpc, uuidPattern, write } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
 import { jalaliDateLabel } from '../client/utils/jalali.js';
 import { jetonGrantLabel } from '../jetons.js';
 import { managementOwner } from './presence.js';
+
+const protectedAdmins = () => [...new Set([managementOwner().telegram,...admins()])];
 
 export const profileLabel = 'نمایه من';
 export const statusLabel = 'وضعیت حساب و اتصال تلگرام';
@@ -58,7 +61,7 @@ async function accountById(id: string) {
 export async function changeAccountAccess(actor: string, id: string, action: 'enable' | 'disable', reason: string) {
   const target = await accountById(id);
   if (!target || target.review_status !== 'approved') throw new PortalError(409, 'این حساب از این بخش قابل تغییر نیست.');
-  const protectedChats = [...new Set([actor, ...admins()])];
+  const protectedChats = [...new Set([actor, ...protectedAdmins()])];
   if ([target.telegram_id, target.former_telegram_id].some(chat => chat && protectedChats.includes(chat))) {
     throw new PortalError(403, 'حساب مدیر از این بخش قابل تغییر نیست.');
   }
@@ -96,12 +99,12 @@ export async function showProfile(chat: string, account: AccountDetails, editUrl
     ...(account.active ? [[{ text: 'ویرایش اطلاعات حساب', web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: 'acct:withdraw' }]] : []),
     items,
     ...(account.active ? [[{ text: resetLabel, callback_data: 'acct:reset' }]] : []),
-    ...(account.active && chat===managementOwner().telegram ? [[{text:jetonGrantLabel,callback_data:'jeton:open'}]] : []),
+    ...(account.active && (chat===managementOwner().telegram || (await botGrants(chat)).some(right=>right.startsWith('jetons'))) ? [[{text:jetonGrantLabel,callback_data:'jeton:open'}]] : []),
   ] });
 }
 
 export async function manageAccountRow(chat: string, id: string) {
-  if (!admins().includes(chat) || !uuidPattern.test(id)) return;
+  if (!uuidPattern.test(id) || !await botAllowed(chat,'accountEdit',admins().includes(chat))) return;
   const account = await accountById(id);
   if (!account) return send(chat, 'این حساب دیگر وجود ندارد. فهرست حساب‌ها را دوباره باز کنید.');
   if (account.telegram_id && admins().includes(account.telegram_id)) return send(chat, 'حساب مدیر از این منو قابل تغییر نیست.');
@@ -139,7 +142,7 @@ export async function handleAccountReason(chat: string, prompt: string | undefin
   if (!operation || extra || !uuidPattern.test(id ?? '')) return false;
   const target = await accountById(id);
   if (!target || (target.telegram_id && admins().includes(target.telegram_id))
-    || (operation === 'withdraw' ? !target.active || target.telegram_id !== chat : !admins().includes(chat))) {
+    || (operation === 'withdraw' ? !target.active || target.telegram_id !== chat : !await botAllowed(chat,'accountEdit',admins().includes(chat)))) {
     await send(chat, 'این درخواست معتبر نیست.'); return true;
   }
   const source = operation === 'withdraw' ? undefined : messageIdFrom(sourceId);
@@ -158,14 +161,14 @@ export async function handleAccountCallback(callback: ReviewCallback, refresh: (
   const answer = (text: string) => telegram('answerCallbackQuery', { callback_query_id: callback.id, text });
   const [, operation, id, sourceId] = callback.data?.split(':') ?? [];
   const messageId = asMessageId(callback.message?.message_id);
-  const isAdmin = admins().includes(chat);
+  const isAdmin = await botAllowed(chat,'accountEdit',admins().includes(chat));
   if (operation === 'status' || operation === 'withdraw' || operation === 'reset') {
     const account = await accountForChat(chat);
     if (!account) return answer('حساب متصل پیدا نشد.');
     await answer('');
     if (operation === 'status') await send(chat, statusMessage(account));
     else if (operation === 'reset') await reset(chat);
-    else if (account.active && !isAdmin) await send(chat, reasonPrompt('withdraw', account.id), { force_reply: true, selective: true });
+    else if (account.active && !admins().includes(chat)) await send(chat, reasonPrompt('withdraw', account.id), { force_reply: true, selective: true });
     else await send(chat, 'این حساب امکان ارسال درخواست حذف ندارد.');
     return;
   }
@@ -187,7 +190,7 @@ export async function handleAccountCallback(callback: ReviewCallback, refresh: (
     }
     if (task.operation !== 'withdraw' && task.actor_chat !== chat) return answer('اجازهٔ بررسی این درخواست را ندارید.');
     const target = await accountById(task.profile_id);
-    const outcome = await rpc<string>('portal_decide_account_action', { p_request: id, p_accept: operation === 'yes', p_protected: admins() });
+    const outcome = await rpc<string>('portal_decide_account_action', { p_request: id, p_accept: operation === 'yes', p_protected: protectedAdmins() });
     if (outcome === 'gone' || outcome === 'protected') {
       const status = 'درخواست دیگر قابل انجام نیست.';
       await Promise.all([answer(status), editCard(chat, messageId, status)]);

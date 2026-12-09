@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import api from '../api/erae-session.ts';
 import erae from '../api/erae-tori.ts';
+import { adminBotCallback } from '../server/admin-bot.ts';
+import { botAllowed } from '../server/admin-grants.ts';
+import { decideAnnouncement } from '../server/admin-announcements.ts';
 import { managementOwner, ownerAccount, ownerTelegram } from '../server/presence.ts';
 import { fixtureSessions, controlCenterFixture, fixtureIds } from './fixtures/control-center.mts';
 
@@ -33,7 +36,7 @@ try {
   }
   assert.equal((await invoke('owner',{action:'accounts'},'https://unrelated.example')).status,403);
   assert.deepEqual(await (await invoke('owner')).json(),{authorized:true});
-  assert.ok(fixture.requests.every(item=>['portal_profiles','portal_sessions'].includes(item.table)));
+  assert.ok(fixture.requests.every(item=>['portal_profiles','portal_sessions','portal_admin_grants'].includes(item.table)));
   assert.equal((await invoke(null,{action:'jetons:grant',amount:50})).status,401);
   assert.equal((await invoke('owner',{action:'jetons:grant',id:fixtureIds.room,requestId:fixtureIds.room,amount:6})).status,422);
   assert.equal((await invoke('owner',{action:'usage',range:'constructor'})).status,422);
@@ -104,6 +107,48 @@ try {
   assert.equal((await invoke('owner',{action:'review:reject',id:fixtureIds.pending})).status,409);
   assert.equal((await invoke('owner',{action:'telegram:send'})).status,404);
   assert.ok(fixture.requests.some(item=>item.table==='portal_reject_account_request'));
+  const actor='00000000-0000-4000-8000-000000000002';
+  const chat='9990000001';
+  const update=(channel:string,subject:string,permissions:string[],revision:string|null=null)=>
+    ({action:'admins:save',channel,subject,permissions,revision});
+  const site=(await ok(update('site',actor,['presentations','quizzes.create','jetons.add']))).grant;
+  assert.equal((await invoke('student')).status,200);
+  assert.equal((await invoke('student',{action:'presentations',page:1})).status,200);
+  assert.equal((await invoke('student',{action:'presentation:attendance',id:fixtureIds.room})).status,200);
+  assert.equal((await invoke('student',{action:'presentation:delete',id:fixtureIds.room})).status,403);
+  assert.equal((await invoke('student',{action:'accounts',page:1},origin,true)).status,403);
+  assert.equal((await invoke('student',{action:'quiz:delete',id:fixtureIds.room})).status,403);
+  assert.equal((await invoke('student',{action:'quiz:list'})).status,200);
+  assert.equal((await invoke('student',{action:'jetons:debit',id:fixtureIds.room})).status,403);
+  assert.equal((await invoke('student',update('site',actor,['accounts.edit'],site.revision))).status,403);
+  assert.equal(await botAllowed(chat,'broadcast'),false);
+  const bot=(await ok(update('bot',chat,['delivery']))).grant;
+  assert.equal(await botAllowed(chat,'delivery'),true);
+  assert.equal(await botAllowed(chat,'broadcast'),false);
+  const before=fixture.requests.length;
+  await decideAnnouncement({id:'cb',from:{id:Number(chat)},message:{chat:{type:'private',id:Number(chat)}},data:'announce-send-all:'+fixtureIds.room});
+  assert.equal(fixture.requests.slice(before).some(item=>item.table.includes('announcement')),false);
+  const revised=(await ok(update('site',actor,['comments'],site.revision))).grant;
+  assert.equal((await invoke('owner',update('site',actor,[],site.revision))).status,409);
+  assert.equal((await invoke('student',{action:'presentations',page:1})).status,403);
+  assert.equal((await invoke('student',{action:'comments',page:1})).status,200);
+  await ok(update('site',actor,[],revised.revision));
+  assert.equal((await invoke('student')).status,403);
+  assert.equal(await botAllowed(chat,'delivery'),true);
+  const pressRights = (sender:number,data:string)=>adminBotCallback({
+    id:'test-callback',from:{id:sender},message:{chat:{type:'private',id:sender}},data,
+  });
+  const enable='rights:set:'+chat+':0:1:'+bot.revision.slice(-10);
+  await pressRights(Number(chat),enable);
+  assert.equal(await botAllowed(chat,'broadcast'),false);
+  await pressRights(Number(ownerTelegram),enable);
+  assert.equal(await botAllowed(chat,'broadcast'),true);
+  await pressRights(Number(ownerTelegram),'rights:set:'+chat+':1:0:'+bot.revision.slice(-10));
+  assert.equal(await botAllowed(chat,'delivery'),true);
+  const updated=(await ok({action:'admins:get',channel:'bot',subject:chat})).grant;
+  await ok(update('bot',chat,[],updated.revision));
+  assert.equal(await botAllowed(chat,'delivery'),false);
+  console.log('Delegation: channel isolation, owner-only grants, read/write checks, stale writes and immediate revocation passed.');
   console.log('Control Center: owner-only access, same-origin checks, filters, source reads, safe CSVs and isolated writes passed.');
 } finally {fixture.restore();}
 
@@ -141,6 +186,7 @@ try {
   await db.exec(await readFile(new URL('../supabase/migrations/202612070001_service_usage_and_jetons.sql',import.meta.url),'utf8'));
   await db.exec('create table public.portal_talent_requests(topic_key text, topic_id text, state text)');
   await db.exec(await readFile(new URL('../supabase/migrations/202612070002_talent_topics_and_jeton_debits.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/202612090002_delegated_admins.sql',import.meta.url),'utf8'));
   const first='00000000-0000-4000-8000-000000000001';
   const second='00000000-0000-4000-8000-000000000002';
   const inactive='00000000-0000-4000-8000-000000000003';
@@ -169,8 +215,12 @@ try {
   assert.deepEqual((await debit(second,45,'debit')).rows,[{status:'already-removed'}]);
   assert.deepEqual((await debit(second,5,'debit')).rows,[{status:'conflict'}]);
   assert.deepEqual((await debit(second,15,'too-much')).rows,[{status:'insufficient'}]);
+  await db.query("insert into public.portal_admin_grants(channel,subject,profile_id,permissions) values ('site',$1::text,$1::text::uuid,array['presentations'])",[first]);
+  await assert.rejects(db.query("insert into public.portal_admin_grants(channel,subject,permissions) values ('site','123',array['presentations'])"),{code:'23514'});
   const adjusted=await db.query("select name,points,\"manualAdded\",\"manualRemoved\" from public.portal_uniludo_leaderboard_with_adjustments($1,'points')",[second]);
   assert.deepEqual(adjusted.rows,[{name:'A',points:15,manualAdded:0,manualRemoved:0},{name:'B',points:0,manualAdded:55,manualRemoved:45}]);
+  assert.deepEqual((await db.query("select public.portal_uniludo_grant_jetons($1,$2,'site','delegate',5) as status",[second,first])).rows,[{status:'added'}]);
+  await assert.rejects(db.query("select public.portal_uniludo_grant_jetons($1,$2,'telegram','invalid-telegram-actor',5)",[second,first]),{code:'23514'});
   await db.query('select id,title,mode,status,capacity,touched_at,player_count from public.portal_control_center_menchak_rooms');
   await db.query('select room_id,title,points,completed_at from public.portal_control_center_menchak_results');
   await db.query('select state from public.portal_uniludo_rooms');
@@ -181,6 +231,7 @@ try {
   await assert.rejects(db.query("update public.portal_uniludo_rooms set title='not allowed'"),{code:'42501'});
   for (const role of ['anon','authenticated']) {
     await db.exec(`reset role; set role ${role}`);
+    await assert.rejects(db.query('select * from public.portal_admin_grants'),{code:'42501'});
     await assert.rejects(db.query('select title from public.portal_uniludo_rooms'),{code:'42501'});
     await assert.rejects(db.query('select title from public.portal_control_center_menchak_rooms'),{code:'42501'});
     await assert.rejects(db.query('select title from public.portal_control_center_menchak_results'),{code:'42501'});

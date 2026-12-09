@@ -1,3 +1,4 @@
+import { botAllowed } from './admin-grants.js';
 import { admins } from './account-review.js';
 import { manageAccountRow } from './account-actions.js';
 import { equalSecret, limit, query, reply, rpc, studentNumber, supabase, write } from './portal-store.js';
@@ -52,7 +53,7 @@ async function directoryAccounts() {
 }
 
 export async function listAccounts(chat: string) {
-  if (!admins().includes(chat)) return;
+  if (!(await botAllowed(chat,'accounts',admins().includes(chat))) && !(await botAllowed(chat,'accountEdit'))) return;
   const rows = await directoryAccounts();
   if (!rows.length) {
     await write('portal_admin_user_lists', 'DELETE', undefined, { chat_id: `eq.${chat}` });
@@ -73,14 +74,14 @@ export async function listAccounts(chat: string) {
 }
 
 export async function sendAccountsCsv(chat: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'accountsCsv',admins().includes(chat))) return;
   await limit('directory-csv:' + chat, 5);
   const [list] = await query<{ profile_ids: string[] }[]>('portal_admin_user_lists', {
     chat_id: `eq.${chat}`, expires_at: `gt.${new Date().toISOString()}`, select: 'profile_ids',
   });
-  if (!list) return send(chat, 'برای دریافت فایل، «فهرست حساب‌ها» را دوباره باز کنید.');
+  if (!list && admins().includes(chat)) return send(chat, 'برای دریافت فایل، «فهرست حساب‌ها» را دوباره باز کنید.');
   const indexed = new Map((await directoryAccounts()).map((account) => [account.id, account]));
-  const rows = list.profile_ids.flatMap((id, index) => {
+  const rows = (list?.profile_ids ?? [...indexed.keys()]).flatMap((id, index) => {
     const account = indexed.get(id);
     return account ? [{ ...account, number: index + 1 }] : [];
   });
@@ -96,7 +97,7 @@ export async function sendAccountsCsv(chat: string) {
 }
 
 export async function manageListedUser(chat: string, input: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'accountEdit',admins().includes(chat))) return;
   const index = Number(studentNumber(input)) - 1;
   const [list] = await query<{ profile_ids: string[] }[]>('portal_admin_user_lists', {
     chat_id: `eq.${chat}`, expires_at: `gt.${new Date().toISOString()}`, select: 'profile_ids',
@@ -151,7 +152,7 @@ export async function setCustomWeekTime(chat: string, input: string) {
 }
 
 export async function setWeekAnchor(chat: string, input: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'week',admins().includes(chat))) return;
   const [date, parity, extra] = input.split(/\s+/);
   const anchor = jalaliToISO(date);
   if (!anchor || !['زوج', 'فرد'].includes(parity) || extra) return send(chat, weekPrompt, { force_reply: true });

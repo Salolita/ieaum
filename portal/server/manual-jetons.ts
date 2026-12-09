@@ -1,3 +1,4 @@
+import { botAllowed } from './admin-grants.js';
 import { validJetonAmount, jetonAmountError, jetonGrantLabel, jetonOperations, type JetonOperation } from '../jetons.js';
 import type { ReviewCallback } from './account-review.js';
 import { accountForChat } from './account-actions.js';
@@ -12,8 +13,9 @@ const quantityPrefix = 'تعداد ژتون را به صورت مضرب ۵ در 
 const removeQuantityPrefix = 'تعداد ژتونِ کاهشی را به صورت مضرب ۵ در پاسخ به این پیام وارد کنید.';
 const numeric = new Intl.NumberFormat('fa-IR');
 
-export async function grantJetons(chat: string, id: string, amount: unknown, source: 'site'|'telegram', requestId: string, operation:JetonOperation = 'add') {
-  if (chat !== managementOwner().telegram) throw new PortalError(403,'دسترسی مدیر لازم است.');
+export async function grantJetons(chat: string, id: string, amount: unknown, source: 'site'|'telegram', requestId: string, operation:JetonOperation = 'add', authorizedSiteDelegate = false) {
+  if (chat !== managementOwner().telegram && !(source==='site' && authorizedSiteDelegate) &&
+      !(source==='telegram' && await botAllowed(chat,operation==='remove'?'jetonsRemove':'jetonsAdd'))) throw new PortalError(403,'دسترسی مدیر لازم است.');
   if (!validJetonAmount(amount)) throw new PortalError(422,jetonAmountError);
   await limit('manual-jetons:'+chat,40);
   const remove=operation==='remove';
@@ -31,11 +33,24 @@ function send(chat: string, text: string, markup?: object) {
   return telegram('sendMessage',{chat_id:chat,text,protect_content:true,reply_markup:markup});
 }
 
+export async function openJetonBotMenu(chat:string) {
+  const owner=chat===managementOwner().telegram;
+  const add=await botAllowed(chat,'jetonsAdd',owner);
+  const remove=await botAllowed(chat,'jetonsRemove',owner);
+  if (!add&&!remove) return;
+  await send(chat,jetonGrantLabel,{inline_keyboard:[[
+    ...(add?[{text:jetonOperations.add,callback_data:'jeton:search-add'}]:[]),
+    ...(remove?[{text:jetonOperations.remove,callback_data:'jeton:search-rem'}]:[]),
+  ]]});
+}
+
 export async function jetonBotReply(chat: string, text: string, prompt: string | undefined) {
   const searching=prompt===searchPrompt||prompt===removeSearchPrompt;
   const remove=prompt===removeSearchPrompt||Boolean(prompt?.startsWith(removeQuantityPrefix+'\n'));
-  if (chat !== managementOwner().telegram || (!searching && !remove && !prompt?.startsWith(quantityPrefix+'\n'))) return false;
-  if (!(await accountForChat(chat))?.active) return true;
+  if (!searching && !remove && !prompt?.startsWith(quantityPrefix+'\n')) return false;
+  const owner = chat===managementOwner().telegram;
+  if (!await botAllowed(chat,remove?'jetonsRemove':'jetonsAdd',owner)) return false;
+  if (owner && !(await accountForChat(chat))?.active) return true;
   if (text === '/cancel' || text === 'لغو') {
     await send(chat,'تغییر ژتون لغو شد.');
     return true;
@@ -72,17 +87,23 @@ export async function jetonBotReply(chat: string, text: string, prompt: string |
 export async function jetonBotCallback(callback: ReviewCallback) {
   const message=callback.message as (ReviewCallback['message'] & {date?:number});
   const chat=String(message?.chat?.id);
-  if (!callback.id || message?.chat?.type!=='private' || message.chat.id!==callback.from?.id ||
-      chat!==managementOwner().telegram) return;
+  if (!callback.id || message?.chat?.type!=='private' || message.chat.id!==callback.from?.id) return;
   const answer=(text?:string)=>telegram('answerCallbackQuery',{callback_query_id:callback.id,text}).catch(()=>{});
   try {
-    if (!(await accountForChat(chat))?.active) { await answer('حساب مدیر فعال نیست.'); return; }
     const [,action,id,value]=(callback.data??'').split(':');
+    const owner = chat===managementOwner().telegram;
+    const add = await botAllowed(chat,'jetonsAdd',owner);
+    const removeAllowed = await botAllowed(chat,'jetonsRemove',owner);
+    if (!add && !removeAllowed) return answer('مجوز مدیریت ژتون را ندارید.');
+    if (owner && !(await accountForChat(chat))?.active) return answer('حساب مدیر فعال نیست.');
+    if (['search-add','pick','add'].includes(action) && !add ||
+        ['search-rem','pick-rem','rem'].includes(action) && !removeAllowed) return answer('مجوز این عملیات را ندارید.');
     const messageId=message.message_id;
     if (action==='open') {
       await answer();
       await send(chat,jetonGrantLabel,{inline_keyboard:[[
-        {text:jetonOperations.add,callback_data:'jeton:search-add'},{text:jetonOperations.remove,callback_data:'jeton:search-rem'},
+        ...(add?[{text:jetonOperations.add,callback_data:'jeton:search-add'}]:[]),
+        ...(removeAllowed?[{text:jetonOperations.remove,callback_data:'jeton:search-rem'}]:[]),
       ]]});
       return;
     }

@@ -1,3 +1,5 @@
+import { botAllowed, grantsForSite } from './admin-grants.js';
+import { hasSitePermission } from '../admin-permissions.js';
 import { availableRoom } from './erae-owner.js';
 import { currentProfile, limit, PortalError, query, reply, uuidPattern, write } from './portal-store.js';
 import { ownerAccount, ownerTelegram, presenceDay, presenceSettings } from './presence.js';
@@ -8,7 +10,7 @@ import { andazReport } from './andaz-report.js';
 export const presenceMenuLabel = 'اعلان خروج از جلسه';
 
 export async function presenceMenu(chat: string, messageId?: number) {
-  if (chat !== ownerTelegram) return;
+  if (!await botAllowed(chat,'presence',chat===ownerTelegram)) return;
   const setting = await presenceSettings();
   const enabled = setting.active_day === presenceDay();
   const message = {
@@ -26,7 +28,7 @@ export async function presenceMenu(chat: string, messageId?: number) {
 }
 
 export async function updatePresence(chat: string, action: string, messageId?: number) {
-  if (chat !== ownerTelegram || !['on', 'off', 'telegram', 'report'].includes(action)) return;
+  if (!['on', 'off', 'telegram', 'report'].includes(action) || !await botAllowed(chat,'presence',chat===ownerTelegram)) return;
   await limit('presence-setting:' + chat, 30);
   const values = action === 'on' || action === 'off'
     ? { active_day: action === 'on' ? presenceDay() : null }
@@ -39,8 +41,16 @@ export async function manageSite(request: Request, body?: Record<string, unknown
   const profile = await currentProfile(request);
   const manager = ownerAccount(profile);
   const params = new URL(request.url).searchParams;
-  if (!body && params.get('scope') === 'access') return reply({ canManage: manager, canManageQuizzes: quizManager(profile) });
-  if (!profile || !manager) throw new PortalError(403, 'دسترسی مدیر IEAUM لازم است.');
+  const grants = manager ? [] : await grantsForSite(profile);
+  const scope = params.get('scope');
+  const roomsAllowed = hasSitePermission(grants,'legacy.rooms');
+  const canManageQuizzes = quizManager(profile) || grants.includes('legacy.quizzes');
+  if (!body && scope === 'access') return reply(manager ? {canManage:true,canManageQuizzes} : {
+    canManage:false,canManageQuizzes,...(grants.length?{sections:grants.filter(right=>right.startsWith('legacy.'))}:{}),
+  });
+  const allowed = body ? grants.includes(body.action==='andaz:report'?'legacy.andaz':'legacy.rooms.edit')
+    : scope==='rooms' ? roomsAllowed : scope==='report' && grants.includes('legacy.report');
+  if (!profile || (!manager && !allowed)) throw new PortalError(403, 'مجوز این بخش را ندارید.');
   if (body) {
     if (body.action === 'andaz:report') {
       await limit('site-andaz-report:' + profile.id, 100);
@@ -48,7 +58,6 @@ export async function manageSite(request: Request, body?: Record<string, unknown
     }
     return moderatePresentation(profile.id, body);
   }
-  const scope = params.get('scope');
   const page = Number(params.get('page') ?? 1);
   if (!Number.isInteger(page) || page < 1 || page > 1000) throw new PortalError(422, 'شمارهٔ صفحه معتبر نیست.');
   if (scope === 'report') {

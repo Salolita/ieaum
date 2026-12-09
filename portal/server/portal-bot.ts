@@ -1,3 +1,6 @@
+import { adminBotMessage, adminBotCallback, adminsLabel } from './admin-bot.js';
+import { botGrants } from './admin-grants.js';
+import type { BotPermission } from '../admin-permissions.js';
 import { equalSecret, limit, PortalError, query, readBody, reply, setting, uuidPattern } from './portal-store.js';
 import { admins, decideReview, notifyMembershipLogin, pendingReviews, reviewStatusText, type ReviewCallback } from './account-review.js';
 import { telegram } from './telegram-delivery.js';
@@ -19,7 +22,7 @@ import {andazTitle} from '../andaz-courses.js';
 import {talentChatPrefix, talentTitle} from '../talent/catalog.js';
 import {handleTalentReply, openTalent, openTalentChat, talentCallback} from './talent-bot.js';
 import {serviceAccessLabel, setServiceAccessPreference, showServiceAccessMenu} from './service-access-notices.js';
-import { jetonBotCallback, jetonBotReply } from './manual-jetons.js';
+import { jetonBotCallback, jetonBotReply, openJetonBotMenu } from './manual-jetons.js';
 
 const labels = {
   home: 'ورود به پنل', solver: 'نامرالب', quizzes: 'آزمون‌ها', student: 'ساخت حساب دانشجو', teacher: 'ساخت حساب استاد',
@@ -35,10 +38,18 @@ const miniApp = (text: string, params: string) => ({
   text, web_app: { url: new URL('/account/?' + params, 'https://ieaum.ir').href },
 });
 
-function keyboard(chat: string, hasAccount: boolean) {
+function keyboard(chat: string, hasAccount: boolean, grants: readonly string[]) {
   const rows = [[labels.home, labels.services], [labels.quizzes, profileLabel], [noticesLabel, labels.about]];
   if (!hasAccount) rows.push([labels.student, labels.teacher]);
-  if (admins().includes(chat)) rows.push([labels.requests, usersLabel], [channelsLabel]);
+  const legacy=admins().includes(chat);
+  const adminItems=[
+    ...(legacy||grants.includes('reviews')?[labels.requests]:[]),
+    ...(legacy||grants.some(right=>['accounts','accountsCsv','accountEdit'].includes(right))?[usersLabel]:[]),
+  ];
+  if (adminItems.length) rows.push(adminItems);
+  if (legacy||grants.includes('channels')) rows.push([channelsLabel]);
+  if (chat===ownerTelegram) rows.push([adminsLabel]);
+  if (grants.some(right=>['jetonsAdd','jetonsRemove'].includes(right))) rows.push(['مدیریت ژتون‌ها']);
   return replyKeyboard(rows);
 }
 
@@ -53,9 +64,9 @@ async function sendReset(chat: string) {
     reply_markup: { inline_keyboard: [[miniApp('تعیین رمز جدید', 'mode=reset&code=' + code)]] } });
 }
 
-export function refreshPortalMenu(chat: string, hasAccount: boolean) {
+export async function refreshPortalMenu(chat: string, hasAccount: boolean) {
   return telegram('sendMessage', { chat_id: chat, text: 'از منو می‌توانید وارد سایت شوید یا سرویس‌ها را انتخاب کنید.',
-    reply_markup: keyboard(chat, hasAccount) });
+    reply_markup: keyboard(chat, hasAccount, await botGrants(chat)) });
 }
 
 export async function telegramWebhook(request: Request) {
@@ -75,6 +86,10 @@ export async function telegramWebhook(request: Request) {
   if (update.callback_query) {
     const callback = update.callback_query as ReviewCallback;
     const channel = callback.message?.chat;
+    if (typeof callback.data==='string' && callback.data.startsWith('rights:')) {
+      await adminBotCallback(callback);
+      return reply({ok:true});
+    }
     if (typeof callback.data === 'string' && callback.data.startsWith('membership:')) {
       try { await channelCallback(callback, async (chat) => refreshPortalMenu(chat, Boolean(await accountForChat(chat)))); }
       catch (error) {
@@ -87,10 +102,11 @@ export async function telegramWebhook(request: Request) {
       await telegram('answerCallbackQuery', { callback_query_id: callback.id }).catch(() => {});
       return reply({ ok: true });
     }
+    const rights = channel?.type==='private' && channel.id===callback.from?.id ? await botGrants(String(channel.id)) : [];
     if (typeof callback.data === 'string' && /^presence:(on|off|telegram|report)$/.test(callback.data)) {
-      if (channel?.type === 'private' && String(channel.id) === ownerTelegram && channel.id === callback.from?.id && typeof callback.id === 'string') {
+      if (channel?.type === 'private' && (String(channel.id) === ownerTelegram || rights.includes('presence')) && channel.id === callback.from?.id && typeof callback.id === 'string') {
         await telegram('answerCallbackQuery', { callback_query_id: callback.id });
-        await updatePresence(ownerTelegram, callback.data.slice('presence:'.length), callback.message?.message_id);
+        await updatePresence(String(channel.id), callback.data.slice('presence:'.length), callback.message?.message_id);
       }
     } else if (typeof callback.data === 'string' && callback.data.startsWith('andaz:')) {
       await andazCallback(callback).catch(async () => {
@@ -106,7 +122,7 @@ export async function telegramWebhook(request: Request) {
     else if (callback.data === 'accounts:csv') {
       if (channel?.type === 'private' && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === 'string') {
         const chat = String(channel.id);
-        const allowed = admins().includes(chat);
+        const allowed = admins().includes(chat) || rights.includes('accountsCsv');
         await telegram('answerCallbackQuery', { callback_query_id: callback.id, ...(allowed ? {} : { text: 'دسترسی مدیر لازم است.' }) });
         if (allowed) await sendAccountsCsv(chat).catch((error) =>
           telegram('sendMessage', { chat_id: chat, text: error instanceof PortalError ? error.message : 'ارسال فایل اعضا ممکن نشد. دوباره تلاش کنید.' }));
@@ -150,7 +166,10 @@ export async function telegramWebhook(request: Request) {
   try {
     await recordBotContact(chat, true, message.date).catch(() => {});
     const isAdmin = admins().includes(chat);
-    if (isAdmin && message.chat_shared) {
+    const rights = isAdmin ? [] : await botGrants(chat);
+    const can = (right:BotPermission) => isAdmin || rights.includes(right);
+    const canSetPresence = chat===ownerTelegram || rights.includes('presence');
+    if (can('channels') && message.chat_shared) {
       await limit(`telegram:${chat}`, 25);
       await handleSharedChannel(chat, message.chat_shared, async () => {
         await refreshPortalMenu(chat, Boolean(await accountForChat(chat)));
@@ -165,41 +184,49 @@ export async function telegramWebhook(request: Request) {
     }
     if (!text) return reply({ ok: true });
     await limit(`telegram:${chat}`, 25);
-    if (!await requireMembership(chat, isAdmin)) return reply({ ok: true });
+    if (!await requireMembership(chat, isAdmin || chat===ownerTelegram)) return reply({ ok: true });
+    if (await adminBotMessage(chat,text,replied?.text)) return reply({ok:true});
+    if (!isAdmin && rights.includes('broadcast') && (text===announcementLabel || command==='/announce')) {
+      await openAnnouncement(chat);return reply({ok:true});
+    }
+    if ((rights.includes('jetonsAdd')||rights.includes('jetonsRemove')) && (text==='مدیریت ژتون‌ها'||command==='/jetons')) {
+      await openJetonBotMenu(chat);return reply({ok:true});
+    }
     if (replied && await jetonBotReply(chat,text,replied.text)) return reply({ok:true});
     if (replied && await handleTalentReply(chat, text, replied)) return reply({ ok: true });
     if (replied && await saveNotesLink(chat, replied.text, text)) return reply({ ok: true });
-    if (isAdmin && (text === announcementStatusLabel || command === '/announcement_status')) {
+    if (can('delivery') && (text === announcementStatusLabel || command === '/announcement_status')) {
       await showAnnouncementStatus(chat);
       return reply({ ok: true });
     }
-    if (isAdmin && (text === channelsLabel || command === '/channels')) { await channelMenu(chat); return reply({ ok: true }); }
+    if (can('channels') && (text === channelsLabel || command === '/channels')) { await channelMenu(chat); return reply({ ok: true }); }
     if (replied && await handleChannelReply(chat, replied.text, text)) return reply({ ok: true });
-    if (isAdmin && (text === birthdayLabel || command === '/birthday')) { await birthdayMenu(chat); return reply({ ok: true }); }
-    if (isAdmin && replied?.text === birthdayPrompt) { await saveBirthdayTemplate(chat, text); return reply({ ok: true }); }
+    if (can('birthday') && (text === birthdayLabel || command === '/birthday')) { await birthdayMenu(chat); return reply({ ok: true }); }
+    if (can('birthday') && replied?.text === birthdayPrompt) { await saveBirthdayTemplate(chat, text); return reply({ ok: true }); }
     if (message.reply_to_message?.from?.is_bot && await handleAccountReason(chat, message.reply_to_message.text, text)) return reply({ ok: true });
     if (message.reply_to_message?.from?.is_bot && await handlePresentationEdit(chat, message.reply_to_message.text, text)) return reply({ ok: true });
     if (message.reply_to_message?.from?.is_bot && message.reply_to_message.text === weekTimePrompt) {
       await setCustomWeekTime(chat, text); return reply({ ok: true });
     }
     if (text === myPresentationsLabel || command === '/presentations') { await showPresentations(chat); return reply({ ok: true }); }
-    if (chat === ownerTelegram && (text === presenceMenuLabel || command === '/presence')) {
+    if (canSetPresence && (text === presenceMenuLabel || command === '/presence')) {
       await presenceMenu(chat);
       return reply({ ok: true });
     }
-    if (isAdmin && (text === usersLabel || text === legacyUsersLabel || command === '/users')) {
-      await listAccounts(chat);
+    if ((can('accounts') || can('accountsCsv') || can('accountEdit')) && (text === usersLabel || text === legacyUsersLabel || command === '/users')) {
+      if (can('accounts') || can('accountEdit')) await listAccounts(chat);
+      else await sendAccountsCsv(chat);
       return reply({ ok: true });
     }
-    if (isAdmin && /^\d{1,8}$/.test(text.replace(/[۰-۹٠-٩]/g, '0'))) {
+    if (can('accountEdit') && /^\d{1,8}$/.test(text.replace(/[۰-۹٠-٩]/g, '0'))) {
       await manageListedUser(chat, text);
       return reply({ ok: true });
     }
-    if (isAdmin && (text === weekSettingsLabel || command === '/week_settings')) {
+    if (can('week') && (text === weekSettingsLabel || command === '/week_settings')) {
       await send(weekPrompt, { force_reply: true });
       return reply({ ok: true });
     }
-    if (isAdmin && message.reply_to_message?.from?.is_bot && message.reply_to_message.text === weekPrompt) {
+    if (can('week') && message.reply_to_message?.from?.is_bot && message.reply_to_message.text === weekPrompt) {
       await setWeekAnchor(chat, text);
       return reply({ ok: true });
     }
@@ -209,8 +236,11 @@ export async function telegramWebhook(request: Request) {
     }
     if (text === noticesLabel) {
       const rows = [[weekLabel, todayWeekLabel], [serviceAccessLabel]];
-      if (isAdmin) rows.push([announcementLabel, announcementStatusLabel], [weekSettingsLabel, birthdayLabel]);
-      if (chat === ownerTelegram) rows.push([presenceMenuLabel]);
+      const announcements = [...(can('broadcast')?[announcementLabel]:[]),...(can('delivery')?[announcementStatusLabel]:[])];
+      const schedules = [...(can('week')?[weekSettingsLabel]:[]),...(can('birthday')?[birthdayLabel]:[])];
+      if (announcements.length) rows.push(announcements);
+      if (schedules.length) rows.push(schedules);
+      if (canSetPresence) rows.push([presenceMenuLabel]);
       rows.push([labels.back]);
       await send('نوع اعلان را انتخاب کنید.', replyKeyboard(rows));
       return reply({ ok: true });
@@ -220,12 +250,12 @@ export async function telegramWebhook(request: Request) {
       await showCurrentWeek(chat);
       return reply({ ok: true });
     }
-    if (isAdmin && text !== labels.back && await announcementInput(chat, message.message_id, text, replied?.text === announcementPrompt ? replied.message_id : undefined)) return reply({ ok: true });
+    if (can('broadcast') && text !== labels.back && await announcementInput(chat, message.message_id, text, replied?.text === announcementPrompt ? replied.message_id : undefined)) return reply({ ok: true });
     if (text === notesLabel || text === 'جزوات' || command === '/notes') { await notesMenu(chat); return reply({ ok: true }); }
     const [account] = await query<{ id: string; active: boolean; role: 'student'|'teacher'; review_status: keyof typeof reviewStatusText }[]>('portal_profiles', {
       telegram_id: `eq.${chat}`, select: 'id,active,review_status,role', limit: '1',
     });
-    const menu = keyboard(chat, Boolean(account));
+    const menu = keyboard(chat, Boolean(account),rights);
     const login = async (target: 'panel' | 'solver', linkAccount = false) => {
       if (command === '/start') await refreshPortalMenu(chat, Boolean(account)).catch(() => {});
       if (account?.review_status === 'pending' && !linkAccount) await notifyMembershipLogin(account.id).catch(() => {});
@@ -252,7 +282,7 @@ export async function telegramWebhook(request: Request) {
       await send('فرم ساخت حساب را در مینی‌اپ باز کنید.', { inline_keyboard: [[miniApp(labels[role], 'role=' + role)]] });
     };
 
-    if (isAdmin && (command === '/requests' || text === labels.requests || text === 'دعوت دانشجو' || command === '/student')) {
+    if (can('reviews') && (command === '/requests' || text === labels.requests || text === 'دعوت دانشجو' || command === '/student')) {
       await pendingReviews(chat);
     } else if (command === '/start' && input === 'signup') {
       if (account) await send('قبلاً حساب IEAUM ساخته‌اید. از گزینهٔ ورود استفاده کنید.', menu);

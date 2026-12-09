@@ -1,3 +1,4 @@
+import { siteAllowed } from "./admin-grants.js";
 import { field, limit, PortalError, query, rpc, studentNumber, uuidPattern, write } from "./portal-store.js";
 import { admins } from "./account-review.js";
 import { ownerAccount, recordDeparture } from "./presence.js";
@@ -81,12 +82,15 @@ async function publishedNotice(quiz, teacher) {
 }
 const quizManager = (profile) => Boolean(profile && (ownerAccount(profile) || profile.telegram_id && process.env.TELEGRAM_ADMIN_IDS?.trim() && admins().includes(profile.telegram_id)));
 async function quizAction(action, body, profile) {
-  const manager = body.management === true && quizManager(profile);
+  const manager = body.management === true && await siteAllowed(profile, "legacy.quizzes", quizManager(profile));
   if (body.management === true && !manager) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
   return handleQuizAction(action, body, profile, manager);
 }
 function controlCenterQuizAction(action, body, profile) {
   return handleQuizAction(action, body, profile, true);
+}
+function delegatedQuizDraftAction(action, body, profile) {
+  return handleQuizAction(action, body, { ...profile, role: "teacher" }, false);
 }
 async function handleQuizAction(action, body, profile, manager) {
   const teacher = profile.role === "teacher" || manager;
@@ -302,6 +306,7 @@ async function handleQuizAction(action, body, profile, manager) {
 }
 export {
   controlCenterQuizAction,
+  delegatedQuizDraftAction,
   quizAction,
   quizManager
 };

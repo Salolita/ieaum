@@ -1,3 +1,5 @@
+import { grantsForSite, manageAdminGrants } from './admin-grants.js';
+import { canOpenDashboard, hasSitePermission, type SitePermission } from '../admin-permissions.js';
 import { controlCenterPresentationRoster } from '../api/erae-tori.js';
 import { attendanceAccountStatus, attendanceStatus } from '../client/utils/erae-attendance.js';
 import { csvText } from '../client/utils/csv.js';
@@ -8,7 +10,7 @@ import * as data from './control-center-data.js';
 import { loadHomeContent, saveHomeContent } from './home-content.js';
 import { readNotesLink, storeNotesLink, validNotesLink } from './notes-bot.js';
 import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, uuidPattern, type Profile } from './portal-store.js';
-import { controlCenterQuizAction } from './portal-quizzes.js';
+import { controlCenterQuizAction, delegatedQuizDraftAction } from './portal-quizzes.js';
 import { managementOwner } from './presence.js';
 import { moderateComment } from './site-comments.js';
 import { loadContactContent, saveContactContent } from './site-contacts.js';
@@ -21,6 +23,31 @@ const quizActions = new Set([
   'quiz:list','quiz:create','quiz:update','quiz:publish','quiz:close','quiz:reset','quiz:delete','quiz:delete-draft',
   'quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:group-save',
 ]);
+
+const requiredPermissions: Record<string, SitePermission> = {
+  overview:'overview', 'overview:activities':'overview', usage:'usage', 'usage:time':'usage',
+  'home:read':'site-content','contacts:read':'site-content','home:save':'site-content.edit','contacts:save':'site-content.edit',
+  comments:'comments','comment:reply':'comments.edit','comment:delete':'comments.edit',
+  accounts:'accounts','account:enable':'accounts.edit','account:disable':'accounts.edit','account-reviews':'account-reviews',
+  'review:approve':'account-reviews.edit','review:reject':'account-reviews.edit',
+  presentations:'presentations','presentation:participants':'presentations','presentation:attendance':'presentations',
+  'presentation:remove':'presentations.edit','presentation:delete':'presentations.edit','presentation:disable':'presentations.edit','presentation:enable':'presentations.edit',
+  departures:'departures','andaz:report':'andaz',talent:'talent','talent:topics':'talent','talent:topic-add':'talent.edit',
+  'notes:read':'notes','notes:save':'notes.edit',menchak:'menchak','menchak:results':'menchak','menchak:ranking':'menchak',
+  telegram:'telegram','telegram:channels':'telegram','telegram:announcements':'telegram','telegram:delivery':'telegram',
+  'jetons:grant':'jetons.add','jetons:debit':'jetons.remove',
+};
+const quizRead = new Set(['quiz:list','quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members']);
+function allowedAction(grants:SitePermission[], action:string, body:Record<string,unknown>) {
+  if (action==='jetons:recipients') return grants.some(right=>right.startsWith('jetons.'));
+  if (action==='health') return grants.includes('health') ||
+    (body.service==='numeralab' && grants.includes('numeralab')) || (body.service==='live-code' && grants.includes('live-code'));
+  if (quizActions.has(action)) {
+    if (action==='quiz:create') return grants.includes('quizzes.create');
+    return quizRead.has(action) ? hasSitePermission(grants,'quizzes') : grants.includes('quizzes.edit');
+  }
+  return Object.hasOwn(requiredPermissions,action) && hasSitePermission(grants,requiredPermissions[action]);
+}
 
 export function controlCenterOrigin() {
   const configured = process.env.CONTROL_CENTER_ORIGIN?.trim();
@@ -42,12 +69,14 @@ export async function controlCenter(request: Request): Promise<Response> {
     if (setting('PORTAL_ENABLED') !== 'true') throw new PortalError(503,'سامانهٔ حساب‌ها در دسترس نیست.');
     const profile = await currentProfile(request, true);
     if (!profile) throw new PortalError(401, 'ابتدا وارد حساب IEAUM شوید.');
-    if (!profile.active || profile.telegram_id !== managementOwner().telegram) {
+    const owner = profile.active && profile.telegram_id === managementOwner().telegram;
+    const grants = owner ? [] : await grantsForSite(profile);
+    if (!owner && !grants.length) {
       throw new PortalError(403, 'دسترسی مالک IEAUM لازم است.', undefined, 'control-center-access');
     }
     const response = request.method === 'GET'
-      ? reply({ authorized:true })
-      : await perform(profile, await readBody(request, 57_000));
+      ? reply(owner ? { authorized:true } : { authorized:true, owner:false, permissions:grants })
+      : await perform(profile, await readBody(request, 57_000), owner, grants);
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     return response;
@@ -59,10 +88,21 @@ export async function controlCenter(request: Request): Promise<Response> {
   }
 }
 
-async function perform(profile: Profile, body: Record<string, unknown>): Promise<Response> {
+async function perform(profile: Profile, body: Record<string, unknown>, owner: boolean, grants: SitePermission[]): Promise<Response> {
   const ownerTelegram = managementOwner().telegram;
   const action = field(body,'action');
-  if (quizActions.has(action)) return reply(await controlCenterQuizAction(action,body,profile));
+  if (['admins:list','admins:search','admins:get','admins:save'].includes(action)) {
+    if (!owner) throw new PortalError(403,'تعریف ادمین فقط در اختیار مالک IEAUM است.');
+    return reply(await manageAdminGrants(profile,body));
+  }
+  if (!owner && action==='dashboard:entered' && canOpenDashboard(grants)) return reply({ok:true});
+  if (!owner && !allowedAction(grants,action,body)) throw new PortalError(403,'مجوز این عملیات را ندارید.');
+  if (quizActions.has(action)) {
+    if (!owner && !grants.includes('quizzes') && !grants.includes('quizzes.edit')) {
+      return reply(await delegatedQuizDraftAction(action,body,profile));
+    }
+    return reply(await controlCenterQuizAction(action,body,profile));
+  }
   switch (action) {
     case 'dashboard:entered':
       try {
@@ -82,7 +122,7 @@ async function perform(profile: Profile, body: Record<string, unknown>): Promise
       if (typeof body.requestId !== 'string' || !uuidPattern.test(body.requestId)) {
         throw new PortalError(422,'شناسهٔ درخواست معتبر نیست.');
       }
-      return reply(await grantJetons(ownerTelegram,data.requireId(body),body.amount,'site',body.requestId,action==='jetons:debit'?'remove':'add'));
+      return reply(await grantJetons(owner ? ownerTelegram : profile.id,data.requireId(body),body.amount,'site',body.requestId,action==='jetons:debit'?'remove':'add',!owner));
     case 'overview': return reply(await data.overview(body.range));
     case 'overview:activities': return reply(await data.recentActivities(body.range));
     case 'home:read': return reply({ content:await loadHomeContent() });

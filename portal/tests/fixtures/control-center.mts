@@ -10,6 +10,7 @@ export function controlCenterFixture(origin = 'https://ieaum.ir') {
   const original = {...process.env};
   Object.assign(process.env,{PORTAL_ENABLED:'true',CONTROL_CENTER_ORIGIN:origin,SUPABASE_URL:'https://control-center-fixture.invalid',
     SUPABASE_SECRET_KEY:'synthetic-secret',TELEGRAM_ADMIN_IDS:'9000000000',TELEGRAM_BOT_TOKEN:'test-only'});
+  const grants = new Map<string,{subject:string;channel:string;permissions:string[];revision:string}>();
   const requests: { table:string; method:string; filters:URLSearchParams }[] = [];
   const profile = { id:id(1), role:'student', username:'owner_changed', first_name:'مدیر', last_name:'آزمایشی', active:true, telegram_id:ownerTelegram };
   let pending = { id:fixtureIds.pending,role:'teacher',username:'pendingfixture',first_name:'استاد',last_name:'آزمایشی',active:false,
@@ -29,6 +30,21 @@ export function controlCenterFixture(origin = 'https://ieaum.ir') {
     const filters = url.searchParams;
     requests.push({table,method,filters});
     if(method==='HEAD')return new Response(null,{headers:{'Content-Range':'0-0/1'}});
+    if(table==='portal_admin_grants'){
+      const data=JSON.parse(String(options?.body??'null'));
+      const channel=filters.get('channel')?.slice(3)??data?.channel;
+      const subject=filters.get('subject')?.slice(3)??data?.subject;
+      const key=channel+':'+subject;
+      const previous=grants.get(key);
+      if(method==='GET') return Response.json(subject?(previous?[previous]:[]):[...grants.values()].filter(row=>row.channel===channel));
+      if(method==='POST') {
+        if(previous) return Response.json({}, {status:409});
+        grants.set(key,data);return Response.json([data]);
+      }
+      if(!previous||filters.get('revision')!=='eq.'+previous.revision) return Response.json([]);
+      if(method==='DELETE') {grants.delete(key);return Response.json([previous]);}
+      const next={...previous,...data};grants.set(key,next);return Response.json([next]);
+    }
     if(table==='portal_sessions'){
       const session=Object.entries(fixtureSessions).find(([,token])=>filters.get('token_hash')==='eq.'+digest(token))?.[0];
       return Response.json(session && session!=='expired'?[{profile_id:id(Object.keys(fixtureSessions).indexOf(session)+1)}]:[]);

@@ -1,3 +1,5 @@
+import { botAllowed } from "./admin-grants.js";
+import { ownerTelegram } from "./presence.js";
 import { admins } from "./account-review.js";
 import { randomUUID } from "node:crypto";
 import { recordBotContact } from "./bot-contacts.js";
@@ -23,8 +25,8 @@ async function loadStatus(chat, id) {
   return { text, reply_markup: statusButtons(status.id) };
 }
 async function showAnnouncementStatus(chat) {
-  if (!admins().includes(chat)) return;
-  const status = await loadStatus(chat);
+  if (!await botAllowed(chat, "delivery", admins().includes(chat))) return;
+  const status = await loadStatus(chat) ?? (!admins().includes(chat) ? await loadStatus(ownerTelegram) : null);
   if (status) await send(chat, status.text, status.reply_markup);
   else await send(chat, "\u0647\u0646\u0648\u0632 \u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u062B\u0628\u062A\u200C\u0634\u062F\u0647\u200C\u0627\u06CC \u0628\u0631\u0627\u06CC \u0634\u0645\u0627 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F.");
 }
@@ -105,7 +107,7 @@ async function decideAnnouncement(callback) {
   });
   const [action, id] = (typeof callback.data === "string" ? callback.data : "").split(":");
   const chat = callback.message?.chat;
-  if (chat?.type !== "private" || chat.id !== callback.from?.id || !admins().includes(String(chat.id)) || !uuidPattern.test(id ?? "") || !["announce-send", "announce-all", "announce-accounts", "announce-send-all", "announce-send-accounts", "announce-cancel", "announce-stop", "announce-status"].includes(action)) {
+  if (chat?.type !== "private" || chat.id !== callback.from?.id || !await botAllowed(String(chat.id), action === "announce-status" ? "delivery" : "broadcast", admins().includes(String(chat.id))) || !uuidPattern.test(id ?? "") || !["announce-send", "announce-all", "announce-accounts", "announce-send-all", "announce-send-accounts", "announce-cancel", "announce-stop", "announce-status"].includes(action)) {
     await answer("\u0627\u062C\u0627\u0632\u0647\u0654 \u0627\u0646\u062C\u0627\u0645 \u0627\u06CC\u0646 \u06A9\u0627\u0631 \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
     return;
   }
@@ -113,7 +115,7 @@ async function decideAnnouncement(callback) {
   const messageId = callback.message?.message_id;
   const edit = (text) => editAnnouncement(owner, messageId, text);
   if (action === "announce-status") {
-    const status = await loadStatus(owner, id);
+    const status = await loadStatus(owner, id) ?? (!admins().includes(owner) ? await loadStatus(ownerTelegram, id) : null);
     if (!status) return answer("\u0648\u0636\u0639\u06CC\u062A \u0627\u06CC\u0646 \u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
     if (messageId) await telegram("editMessageText", { chat_id: owner, message_id: messageId, ...status, link_preview_options }).catch((error) => {
       if (!(error instanceof TelegramDeliveryError && error.status === 400)) throw error;

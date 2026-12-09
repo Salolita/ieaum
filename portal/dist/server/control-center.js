@@ -1,3 +1,5 @@
+import { grantsForSite, manageAdminGrants } from "./admin-grants.js";
+import { canOpenDashboard, hasSitePermission } from "../admin-permissions.js";
 import { controlCenterPresentationRoster } from "../api/erae-tori.js";
 import { attendanceAccountStatus, attendanceStatus } from "../client/utils/erae-attendance.js";
 import { csvText } from "../client/utils/csv.js";
@@ -8,7 +10,7 @@ import * as data from "./control-center-data.js";
 import { loadHomeContent, saveHomeContent } from "./home-content.js";
 import { readNotesLink, storeNotesLink, validNotesLink } from "./notes-bot.js";
 import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, uuidPattern } from "./portal-store.js";
-import { controlCenterQuizAction } from "./portal-quizzes.js";
+import { controlCenterQuizAction, delegatedQuizDraftAction } from "./portal-quizzes.js";
 import { managementOwner } from "./presence.js";
 import { moderateComment } from "./site-comments.js";
 import { loadContactContent, saveContactContent } from "./site-contacts.js";
@@ -32,6 +34,58 @@ const quizActions = /* @__PURE__ */ new Set([
   "quiz:group-members",
   "quiz:group-save"
 ]);
+const requiredPermissions = {
+  overview: "overview",
+  "overview:activities": "overview",
+  usage: "usage",
+  "usage:time": "usage",
+  "home:read": "site-content",
+  "contacts:read": "site-content",
+  "home:save": "site-content.edit",
+  "contacts:save": "site-content.edit",
+  comments: "comments",
+  "comment:reply": "comments.edit",
+  "comment:delete": "comments.edit",
+  accounts: "accounts",
+  "account:enable": "accounts.edit",
+  "account:disable": "accounts.edit",
+  "account-reviews": "account-reviews",
+  "review:approve": "account-reviews.edit",
+  "review:reject": "account-reviews.edit",
+  presentations: "presentations",
+  "presentation:participants": "presentations",
+  "presentation:attendance": "presentations",
+  "presentation:remove": "presentations.edit",
+  "presentation:delete": "presentations.edit",
+  "presentation:disable": "presentations.edit",
+  "presentation:enable": "presentations.edit",
+  departures: "departures",
+  "andaz:report": "andaz",
+  talent: "talent",
+  "talent:topics": "talent",
+  "talent:topic-add": "talent.edit",
+  "notes:read": "notes",
+  "notes:save": "notes.edit",
+  menchak: "menchak",
+  "menchak:results": "menchak",
+  "menchak:ranking": "menchak",
+  telegram: "telegram",
+  "telegram:channels": "telegram",
+  "telegram:announcements": "telegram",
+  "telegram:delivery": "telegram",
+  "jetons:grant": "jetons.add",
+  "jetons:debit": "jetons.remove"
+};
+const quizRead = /* @__PURE__ */ new Set(["quiz:list", "quiz:results", "quiz:students", "quiz:student-lookup", "quiz:groups", "quiz:group-members"]);
+function allowedAction(grants, action, body) {
+  if (action === "jetons:recipients") return grants.some((right) => right.startsWith("jetons."));
+  if (action === "health") return grants.includes("health") || body.service === "numeralab" && grants.includes("numeralab") || body.service === "live-code" && grants.includes("live-code");
+  if (quizActions.has(action)) {
+    if (action === "quiz:create") return grants.includes("quizzes.create");
+    return quizRead.has(action) ? hasSitePermission(grants, "quizzes") : grants.includes("quizzes.edit");
+  }
+  return Object.hasOwn(requiredPermissions, action) && hasSitePermission(grants, requiredPermissions[action]);
+}
 function controlCenterOrigin() {
   const configured = process.env.CONTROL_CENTER_ORIGIN?.trim();
   if (!configured) return "https://ieaum.ir";
@@ -50,10 +104,12 @@ async function controlCenter(request) {
     if (setting("PORTAL_ENABLED") !== "true") throw new PortalError(503, "\u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
     const profile = await currentProfile(request, true);
     if (!profile) throw new PortalError(401, "\u0627\u0628\u062A\u062F\u0627 \u0648\u0627\u0631\u062F \u062D\u0633\u0627\u0628 IEAUM \u0634\u0648\u06CC\u062F.");
-    if (!profile.active || profile.telegram_id !== managementOwner().telegram) {
+    const owner = profile.active && profile.telegram_id === managementOwner().telegram;
+    const grants = owner ? [] : await grantsForSite(profile);
+    if (!owner && !grants.length) {
       throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u0627\u0644\u06A9 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.", void 0, "control-center-access");
     }
-    const response = request.method === "GET" ? reply({ authorized: true }) : await perform(profile, await readBody(request, 57e3));
+    const response = request.method === "GET" ? reply(owner ? { authorized: true } : { authorized: true, owner: false, permissions: grants }) : await perform(profile, await readBody(request, 57e3), owner, grants);
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Content-Type-Options", "nosniff");
     return response;
@@ -63,10 +119,21 @@ async function controlCenter(request) {
     return response;
   }
 }
-async function perform(profile, body) {
+async function perform(profile, body, owner, grants) {
   const ownerTelegram = managementOwner().telegram;
   const action = field(body, "action");
-  if (quizActions.has(action)) return reply(await controlCenterQuizAction(action, body, profile));
+  if (["admins:list", "admins:search", "admins:get", "admins:save"].includes(action)) {
+    if (!owner) throw new PortalError(403, "\u062A\u0639\u0631\u06CC\u0641 \u0627\u062F\u0645\u06CC\u0646 \u0641\u0642\u0637 \u062F\u0631 \u0627\u062E\u062A\u06CC\u0627\u0631 \u0645\u0627\u0644\u06A9 IEAUM \u0627\u0633\u062A.");
+    return reply(await manageAdminGrants(profile, body));
+  }
+  if (!owner && action === "dashboard:entered" && canOpenDashboard(grants)) return reply({ ok: true });
+  if (!owner && !allowedAction(grants, action, body)) throw new PortalError(403, "\u0645\u062C\u0648\u0632 \u0627\u06CC\u0646 \u0639\u0645\u0644\u06CC\u0627\u062A \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
+  if (quizActions.has(action)) {
+    if (!owner && !grants.includes("quizzes") && !grants.includes("quizzes.edit")) {
+      return reply(await delegatedQuizDraftAction(action, body, profile));
+    }
+    return reply(await controlCenterQuizAction(action, body, profile));
+  }
   switch (action) {
     case "dashboard:entered":
       try {
@@ -87,7 +154,7 @@ async function perform(profile, body) {
       if (typeof body.requestId !== "string" || !uuidPattern.test(body.requestId)) {
         throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647\u0654 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
       }
-      return reply(await grantJetons(ownerTelegram, data.requireId(body), body.amount, "site", body.requestId, action === "jetons:debit" ? "remove" : "add"));
+      return reply(await grantJetons(owner ? ownerTelegram : profile.id, data.requireId(body), body.amount, "site", body.requestId, action === "jetons:debit" ? "remove" : "add", !owner));
     case "overview":
       return reply(await data.overview(body.range));
     case "overview:activities":

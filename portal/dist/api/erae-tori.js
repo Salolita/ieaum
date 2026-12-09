@@ -1,3 +1,4 @@
+import { siteAllowed } from "../server/admin-grants.js";
 import { createHmac } from "node:crypto";
 import { currentProfile, digest, equalSecret, field, limit, PortalError, query, readBody, reply, rpc, setting, studentNumber, supabase, token, tokenPattern, uuidPattern, write } from "../server/portal-store.js";
 import { maxImageBytes, maxPages, ranking, readQuestions, timeline, visibleStep } from "../client/utils/erae-model.js";
@@ -356,7 +357,7 @@ var erae_tori_default = {
         if (get !== (action === "participants")) return fail(405, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room2 = await load({ id: `eq.${roomId}` });
-        if (!ownerAccount(profile) && (!get || room2.owner_id !== profile.id)) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0641\u0647\u0631\u0633\u062A \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
+        if (!(get && room2.owner_id === profile.id) && !await siteAllowed(profile, get ? "legacy.rooms" : "legacy.rooms.edit", ownerAccount(profile))) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0641\u0647\u0631\u0633\u062A \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
         const { runId: runId2, participants } = await presentationRoster(room2, get ? void 0 : await readBody(request, 2e3));
         return reply({ runId: runId2, participants: participants.map(({ id, name, seconds, active, answered }) => ({
           id,

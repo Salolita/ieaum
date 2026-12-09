@@ -1,3 +1,4 @@
+import { botAllowed } from "./admin-grants.js";
 import { admins } from "./account-review.js";
 import { manageAccountRow } from "./account-actions.js";
 import { equalSecret, limit, query, reply, rpc, studentNumber, supabase, write } from "./portal-store.js";
@@ -39,7 +40,7 @@ async function directoryAccounts() {
   return rows;
 }
 async function listAccounts(chat) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "accounts", admins().includes(chat)) && !await botAllowed(chat, "accountEdit")) return;
   const rows = await directoryAccounts();
   if (!rows.length) {
     await write("portal_admin_user_lists", "DELETE", void 0, { chat_id: `eq.${chat}` });
@@ -62,16 +63,16 @@ async function listAccounts(chat) {
   }, true);
 }
 async function sendAccountsCsv(chat) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "accountsCsv", admins().includes(chat))) return;
   await limit("directory-csv:" + chat, 5);
   const [list] = await query("portal_admin_user_lists", {
     chat_id: `eq.${chat}`,
     expires_at: `gt.${(/* @__PURE__ */ new Date()).toISOString()}`,
     select: "profile_ids"
   });
-  if (!list) return send(chat, "\u0628\u0631\u0627\u06CC \u062F\u0631\u06CC\u0627\u0641\u062A \u0641\u0627\u06CC\u0644\u060C \xAB\u0641\u0647\u0631\u0633\u062A \u062D\u0633\u0627\u0628\u200C\u0647\u0627\xBB \u0631\u0627 \u062F\u0648\u0628\u0627\u0631\u0647 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
+  if (!list && admins().includes(chat)) return send(chat, "\u0628\u0631\u0627\u06CC \u062F\u0631\u06CC\u0627\u0641\u062A \u0641\u0627\u06CC\u0644\u060C \xAB\u0641\u0647\u0631\u0633\u062A \u062D\u0633\u0627\u0628\u200C\u0647\u0627\xBB \u0631\u0627 \u062F\u0648\u0628\u0627\u0631\u0647 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
   const indexed = new Map((await directoryAccounts()).map((account) => [account.id, account]));
-  const rows = list.profile_ids.flatMap((id, index) => {
+  const rows = (list?.profile_ids ?? [...indexed.keys()]).flatMap((id, index) => {
     const account = indexed.get(id);
     return account ? [{ ...account, number: index + 1 }] : [];
   });
@@ -91,7 +92,7 @@ async function sendAccountsCsv(chat) {
   await telegram("sendDocument", attachment);
 }
 async function manageListedUser(chat, input) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "accountEdit", admins().includes(chat))) return;
   const index = Number(studentNumber(input)) - 1;
   const [list] = await query("portal_admin_user_lists", {
     chat_id: `eq.${chat}`,
@@ -146,7 +147,7 @@ async function setCustomWeekTime(chat, input) {
   return weekMenu(chat);
 }
 async function setWeekAnchor(chat, input) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "week", admins().includes(chat))) return;
   const [date, parity, extra] = input.split(/\s+/);
   const anchor = jalaliToISO(date);
   if (!anchor || !["\u0632\u0648\u062C", "\u0641\u0631\u062F"].includes(parity) || extra) return send(chat, weekPrompt, { force_reply: true });

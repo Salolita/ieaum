@@ -1,3 +1,4 @@
+import { siteAllowed } from './admin-grants.js';
 import { field, limit, PortalError, query, rpc, studentNumber, uuidPattern, write, type Profile } from './portal-store.js';
 import { admins } from './account-review.js';
 import { ownerAccount, recordDeparture } from './presence.js';
@@ -99,13 +100,17 @@ export const quizManager = (profile: Profile | null) =>
     (profile.telegram_id && process.env.TELEGRAM_ADMIN_IDS?.trim() && admins().includes(profile.telegram_id))));
 
 export async function quizAction(action: string, body: Record<string, unknown>, profile: Profile) {
-  const manager = body.management === true && quizManager(profile);
+  const manager = body.management === true && await siteAllowed(profile,'legacy.quizzes',quizManager(profile));
   if (body.management === true && !manager) throw new PortalError(403, 'دسترسی مدیر IEAUM لازم است.');
   return handleQuizAction(action, body, profile, manager);
 }
 
 export function controlCenterQuizAction(action: string, body: Record<string, unknown>, profile: Profile) {
   return handleQuizAction(action, body, profile, true);
+}
+
+export function delegatedQuizDraftAction(action: string, body: Record<string, unknown>, profile: Profile) {
+  return handleQuizAction(action,body,{...profile,role:'teacher'},false);
 }
 
 async function handleQuizAction(action: string, body: Record<string, unknown>, profile: Profile, manager: boolean) {

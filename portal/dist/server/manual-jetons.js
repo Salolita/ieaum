@@ -1,3 +1,4 @@
+import { botAllowed } from "./admin-grants.js";
 import { validJetonAmount, jetonAmountError, jetonGrantLabel, jetonOperations } from "../jetons.js";
 import { accountForChat } from "./account-actions.js";
 import { jetonRecipients } from "./control-center-data.js";
@@ -9,8 +10,8 @@ const removeSearchPrompt = "\u0628\u0631\u0627\u06CC \u06A9\u0627\u0647\u0634 \u
 const quantityPrefix = "\u062A\u0639\u062F\u0627\u062F \u0698\u062A\u0648\u0646 \u0631\u0627 \u0628\u0647 \u0635\u0648\u0631\u062A \u0645\u0636\u0631\u0628 \u06F5 \u062F\u0631 \u067E\u0627\u0633\u062E \u0628\u0647 \u0627\u06CC\u0646 \u067E\u06CC\u0627\u0645 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.";
 const removeQuantityPrefix = "\u062A\u0639\u062F\u0627\u062F \u0698\u062A\u0648\u0646\u0650 \u06A9\u0627\u0647\u0634\u06CC \u0631\u0627 \u0628\u0647 \u0635\u0648\u0631\u062A \u0645\u0636\u0631\u0628 \u06F5 \u062F\u0631 \u067E\u0627\u0633\u062E \u0628\u0647 \u0627\u06CC\u0646 \u067E\u06CC\u0627\u0645 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.";
 const numeric = new Intl.NumberFormat("fa-IR");
-async function grantJetons(chat, id, amount, source, requestId, operation = "add") {
-  if (chat !== managementOwner().telegram) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
+async function grantJetons(chat, id, amount, source, requestId, operation = "add", authorizedSiteDelegate = false) {
+  if (chat !== managementOwner().telegram && !(source === "site" && authorizedSiteDelegate) && !(source === "telegram" && await botAllowed(chat, operation === "remove" ? "jetonsRemove" : "jetonsAdd"))) throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
   if (!validJetonAmount(amount)) throw new PortalError(422, jetonAmountError);
   await limit("manual-jetons:" + chat, 40);
   const remove = operation === "remove";
@@ -30,11 +31,23 @@ async function grantJetons(chat, id, amount, source, requestId, operation = "add
 function send(chat, text, markup) {
   return telegram("sendMessage", { chat_id: chat, text, protect_content: true, reply_markup: markup });
 }
+async function openJetonBotMenu(chat) {
+  const owner = chat === managementOwner().telegram;
+  const add = await botAllowed(chat, "jetonsAdd", owner);
+  const remove = await botAllowed(chat, "jetonsRemove", owner);
+  if (!add && !remove) return;
+  await send(chat, jetonGrantLabel, { inline_keyboard: [[
+    ...add ? [{ text: jetonOperations.add, callback_data: "jeton:search-add" }] : [],
+    ...remove ? [{ text: jetonOperations.remove, callback_data: "jeton:search-rem" }] : []
+  ]] });
+}
 async function jetonBotReply(chat, text, prompt) {
   const searching = prompt === searchPrompt || prompt === removeSearchPrompt;
   const remove = prompt === removeSearchPrompt || Boolean(prompt?.startsWith(removeQuantityPrefix + "\n"));
-  if (chat !== managementOwner().telegram || !searching && !remove && !prompt?.startsWith(quantityPrefix + "\n")) return false;
-  if (!(await accountForChat(chat))?.active) return true;
+  if (!searching && !remove && !prompt?.startsWith(quantityPrefix + "\n")) return false;
+  const owner = chat === managementOwner().telegram;
+  if (!await botAllowed(chat, remove ? "jetonsRemove" : "jetonsAdd", owner)) return false;
+  if (owner && !(await accountForChat(chat))?.active) return true;
   if (text === "/cancel" || text === "\u0644\u063A\u0648") {
     await send(chat, "\u062A\u063A\u06CC\u06CC\u0631 \u0698\u062A\u0648\u0646 \u0644\u063A\u0648 \u0634\u062F.");
     return true;
@@ -72,21 +85,23 @@ async function jetonBotReply(chat, text, prompt) {
 async function jetonBotCallback(callback) {
   const message = callback.message;
   const chat = String(message?.chat?.id);
-  if (!callback.id || message?.chat?.type !== "private" || message.chat.id !== callback.from?.id || chat !== managementOwner().telegram) return;
+  if (!callback.id || message?.chat?.type !== "private" || message.chat.id !== callback.from?.id) return;
   const answer = (text) => telegram("answerCallbackQuery", { callback_query_id: callback.id, text }).catch(() => {
   });
   try {
-    if (!(await accountForChat(chat))?.active) {
-      await answer("\u062D\u0633\u0627\u0628 \u0645\u062F\u06CC\u0631 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A.");
-      return;
-    }
     const [, action, id, value] = (callback.data ?? "").split(":");
+    const owner = chat === managementOwner().telegram;
+    const add = await botAllowed(chat, "jetonsAdd", owner);
+    const removeAllowed = await botAllowed(chat, "jetonsRemove", owner);
+    if (!add && !removeAllowed) return answer("\u0645\u062C\u0648\u0632 \u0645\u062F\u06CC\u0631\u06CC\u062A \u0698\u062A\u0648\u0646 \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
+    if (owner && !(await accountForChat(chat))?.active) return answer("\u062D\u0633\u0627\u0628 \u0645\u062F\u06CC\u0631 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A.");
+    if (["search-add", "pick", "add"].includes(action) && !add || ["search-rem", "pick-rem", "rem"].includes(action) && !removeAllowed) return answer("\u0645\u062C\u0648\u0632 \u0627\u06CC\u0646 \u0639\u0645\u0644\u06CC\u0627\u062A \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
     const messageId = message.message_id;
     if (action === "open") {
       await answer();
       await send(chat, jetonGrantLabel, { inline_keyboard: [[
-        { text: jetonOperations.add, callback_data: "jeton:search-add" },
-        { text: jetonOperations.remove, callback_data: "jeton:search-rem" }
+        ...add ? [{ text: jetonOperations.add, callback_data: "jeton:search-add" }] : [],
+        ...removeAllowed ? [{ text: jetonOperations.remove, callback_data: "jeton:search-rem" }] : []
       ]] });
       return;
     }
@@ -133,5 +148,6 @@ ${id}`, { force_reply: true, input_field_placeholder: "\u0645\u0642\u062F\u0627\
 export {
   grantJetons,
   jetonBotCallback,
-  jetonBotReply
+  jetonBotReply,
+  openJetonBotMenu
 };

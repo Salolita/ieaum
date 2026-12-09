@@ -1,3 +1,4 @@
+import { botAllowed } from './admin-grants.js';
 import { admins, type ReviewCallback } from './account-review.js';
 import { query, rpc, write } from './portal-store.js';
 import { telegram, TelegramDeliveryError } from './telegram-delivery.js';
@@ -22,7 +23,7 @@ async function preferences() {
 }
 
 export async function birthdayMenu(chat: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'birthday',admins().includes(chat))) return;
   const item = await preferences();
   await send(chat, `${birthdayLabel} ${item.birthday_enabled ? 'فعال است' : 'غیرفعال است'}. زمان ارسال: ۹ صبح به وقت تهران.\n\nمتن پیام:\n${item.birthday_template}`, {
     inline_keyboard: [[{ text: 'ویرایش متن', callback_data: 'birthday:edit' }],
@@ -32,7 +33,7 @@ export async function birthdayMenu(chat: string) {
 
 export async function handleBirthdayCallback(callback: ReviewCallback) {
   const chat = callback.message?.chat;
-  if (chat?.type !== 'private' || chat.id !== callback.from?.id || typeof callback.id !== 'string' || !admins().includes(String(chat.id))) return;
+  if (chat?.type !== 'private' || chat.id !== callback.from?.id || typeof callback.id !== 'string' || !await botAllowed(String(chat.id),'birthday',admins().includes(String(chat.id)))) return;
   const recipient = String(chat.id);
   const operation = callback.data?.split(':')[1];
   await telegram('answerCallbackQuery', { callback_query_id: callback.id }).catch(() => {});
@@ -43,7 +44,7 @@ export async function handleBirthdayCallback(callback: ReviewCallback) {
 }
 
 export async function saveBirthdayTemplate(chat: string, text: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'birthday',admins().includes(chat))) return;
   if (!text.includes('{name}') || text.length > 800) {
     await send(chat, 'متن باید حداکثر ۸۰۰ نویسه داشته باشد و شامل {name} باشد.');
     return send(chat, birthdayPrompt, { force_reply: true });

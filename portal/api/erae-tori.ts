@@ -1,3 +1,4 @@
+import { siteAllowed } from '../server/admin-grants.js';
 import { createHmac } from 'node:crypto';
 import { currentProfile, digest, equalSecret, field, limit, PortalError, query, readBody, reply, rpc, setting, studentNumber, supabase, token, tokenPattern, uuidPattern, write } from '../server/portal-store.js';
 import { maxImageBytes, maxPages, ranking, readQuestions, timeline, visibleStep, type Player, type RoomState } from '../client/utils/erae-model.js';
@@ -330,7 +331,7 @@ export default {
         if (get !== (action === 'participants')) return fail(405, 'درخواست معتبر نیست.');
         await limit(`erae-moderate-players:${profile.id}`, 100);
         const room = await load({ id: `eq.${roomId}` });
-        if (!ownerAccount(profile) && (!get || room.owner_id !== profile.id)) return fail(403, 'دسترسی به فهرست شرکت‌کنندگان مجاز نیست.');
+        if (!(get && room.owner_id===profile.id) && !await siteAllowed(profile,get?'legacy.rooms':'legacy.rooms.edit',ownerAccount(profile))) return fail(403, 'دسترسی به فهرست شرکت‌کنندگان مجاز نیست.');
         const { runId, participants } = await presentationRoster(room, get ? undefined : await readBody(request, 2000));
         return reply({ runId, participants: participants.map(({ id, name, seconds, active, answered }) => ({
           id, name, seconds, active, answered,

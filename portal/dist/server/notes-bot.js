@@ -1,3 +1,4 @@
+import { botAllowed } from "./admin-grants.js";
 import { ownerTelegram } from "./presence.js";
 import { limit, query, write } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
@@ -24,7 +25,7 @@ async function notesMenu(chat) {
   await telegram("sendMessage", {
     chat_id: chat,
     text: url ? "\u0628\u0631\u0627\u06CC \u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647\u060C \u06AF\u0631\u0648\u0647 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0631\u0627 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F." : "\u0644\u06CC\u0646\u06A9 \u06AF\u0631\u0648\u0647 \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647 \u0647\u0646\u0648\u0632 \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.",
-    reply_markup: { inline_keyboard: [...rows, ...chat === ownerTelegram ? [[{ text: "\u062A\u0646\u0638\u06CC\u0645 \u0644\u06CC\u0646\u06A9 \u06AF\u0631\u0648\u0647", callback_data: "notes:link" }]] : []] },
+    reply_markup: { inline_keyboard: [...rows, ...await botAllowed(chat, "notes", chat === ownerTelegram) ? [[{ text: "\u062A\u0646\u0638\u06CC\u0645 \u0644\u06CC\u0646\u06A9 \u06AF\u0631\u0648\u0647", callback_data: "notes:link" }]] : []] },
     link_preview_options: { is_disabled: true }
   });
   if (url) {
@@ -34,7 +35,7 @@ async function notesMenu(chat) {
 }
 async function openNotesSettings(callback) {
   const chat = callback.message?.chat;
-  if (typeof callback.id !== "string" || chat?.type !== "private" || chat.id !== callback.from?.id || String(chat.id) !== ownerTelegram) return;
+  if (typeof callback.id !== "string" || chat?.type !== "private" || chat.id !== callback.from?.id || !await botAllowed(String(chat.id), "notes", String(chat.id) === ownerTelegram)) return;
   await telegram("answerCallbackQuery", { callback_query_id: callback.id });
   await telegram("sendMessage", {
     chat_id: ownerTelegram,
@@ -44,7 +45,7 @@ async function openNotesSettings(callback) {
   });
 }
 async function saveNotesLink(chat, replyTo, value) {
-  if (chat !== ownerTelegram || replyTo !== notesPrompt && replyTo !== legacyNotesPrompt) return false;
+  if (replyTo !== notesPrompt && replyTo !== legacyNotesPrompt || !await botAllowed(chat, "notes", chat === ownerTelegram)) return false;
   await limit("notes-link:" + chat, 15);
   const url = groupUrl(value);
   if (!url && value !== "-") {

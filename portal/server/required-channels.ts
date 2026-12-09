@@ -1,3 +1,4 @@
+import { botAllowed } from './admin-grants.js';
 import { admins, type ReviewCallback } from './account-review.js';
 import { limit, MissingRelationError, query, write } from './portal-store.js';
 import { telegram, TelegramDeliveryError } from './telegram-delivery.js';
@@ -52,7 +53,7 @@ export async function requireMembership(chat: string, isAdmin: boolean) {
 }
 
 export async function channelMenu(chat: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'channels',admins().includes(chat))) return;
   const records = await channels().catch((error) => {
     if (error instanceof MissingRelationError) return null;
     throw error;
@@ -106,7 +107,7 @@ function openChannelPicker(chat: string) {
 
 export async function handleSharedChannel(chat: string, data: unknown, restoreMenu: () => Promise<unknown>) {
   const shared = data as SharedChannel | null;
-  if (!admins().includes(chat) || shared?.request_id !== channelPickerId) return;
+  if (shared?.request_id !== channelPickerId || !await botAllowed(chat,'channels',admins().includes(chat))) return;
   try {
     const id = shared.chat_id;
     const username = typeof shared.username === 'string' ? shared.username : '';
@@ -128,7 +129,7 @@ export async function handleSharedChannel(chat: string, data: unknown, restoreMe
 }
 
 export async function handleChannelReply(chat: string, reply: string | undefined, input: string) {
-  if (!admins().includes(chat) || !reply) return false;
+  if (!reply || !await botAllowed(chat,'channels',admins().includes(chat))) return false;
   const id = reply.startsWith(prompt + '\n') ? reply.slice(prompt.length + 1) : '';
   if (reply !== prompt && !channelId.test(id)) return false;
   try {
@@ -157,13 +158,13 @@ export async function channelCallback(callback: ReviewCallback, onMember: (chat:
   const chat = callback.message?.chat;
   if (chat?.type !== 'private' || chat.id !== callback.from?.id || typeof callback.id !== 'string') return;
   const id = String(chat.id);
-  const isAdmin = admins().includes(id);
+  const legacyAdmin = admins().includes(id);
   const [, action, channel] = (callback.data ?? '').split(':');
-  if (action !== 'check' && !isAdmin) return;
+  if (action !== 'check' && !await botAllowed(id,'channels',legacyAdmin)) return;
   await telegram('answerCallbackQuery', { callback_query_id: callback.id }).catch(() => {});
   await limit('telegram:' + id, 25);
   if (action === 'check') {
-    if (await requireMembership(id, isAdmin)) await onMember(id);
+    if (await requireMembership(id, legacyAdmin)) await onMember(id);
     return;
   }
   if (action === 'add') { await send(id, prompt, { force_reply: true }); return; }

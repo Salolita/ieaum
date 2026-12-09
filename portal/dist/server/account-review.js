@@ -1,3 +1,4 @@
+import { botAllowed } from "./admin-grants.js";
 import {
   AuthAccountExists,
   internalEmail,
@@ -135,7 +136,7 @@ async function notifyMembershipLogin(id) {
   });
 }
 async function pendingReviews(chat) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "reviews", admins().includes(chat))) return;
   const accounts = await query("portal_profiles", {
     review_status: "eq.pending",
     select: requestFields,
@@ -151,7 +152,7 @@ async function decideReview(callback) {
   const [decision, id] = (typeof callback.data === "string" ? callback.data : "").split(":");
   const chat = callback.message?.chat;
   const delegated = String(chat?.id) === membershipReviewer;
-  if (chat?.type !== "private" || chat.id !== callback.from?.id || !(admins().includes(String(chat.id)) || delegated) || decision !== "approve" && decision !== "reject" || !uuidPattern.test(id ?? "")) {
+  if (chat?.type !== "private" || chat.id !== callback.from?.id || !await botAllowed(String(chat.id), "reviews", admins().includes(String(chat.id)) || delegated) || decision !== "approve" && decision !== "reject" || !uuidPattern.test(id ?? "")) {
     await answer("\u0627\u062C\u0627\u0632\u0647\u0654 \u0627\u0646\u062C\u0627\u0645 \u0627\u06CC\u0646 \u06A9\u0627\u0631 \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
     return;
   }

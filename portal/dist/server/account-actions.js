@@ -1,9 +1,11 @@
+import { botAllowed, botGrants } from "./admin-grants.js";
 import { admins, reviewStatusText } from "./account-review.js";
 import { PortalError, query, rpc, uuidPattern, write } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 import { jalaliDateLabel } from "../client/utils/jalali.js";
 import { jetonGrantLabel } from "../jetons.js";
 import { managementOwner } from "./presence.js";
+const protectedAdmins = () => [.../* @__PURE__ */ new Set([managementOwner().telegram, ...admins()])];
 const profileLabel = "\u0646\u0645\u0627\u06CC\u0647 \u0645\u0646";
 const statusLabel = "\u0648\u0636\u0639\u06CC\u062A \u062D\u0633\u0627\u0628 \u0648 \u0627\u062A\u0635\u0627\u0644 \u062A\u0644\u06AF\u0631\u0627\u0645";
 const resetLabel = "\u0641\u0631\u0627\u0645\u0648\u0634\u06CC \u0631\u0645\u0632 \u0639\u0628\u0648\u0631";
@@ -50,7 +52,7 @@ async function accountById(id) {
 async function changeAccountAccess(actor, id, action, reason) {
   const target = await accountById(id);
   if (!target || target.review_status !== "approved") throw new PortalError(409, "\u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u0627\u0632 \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
-  const protectedChats = [.../* @__PURE__ */ new Set([actor, ...admins()])];
+  const protectedChats = [.../* @__PURE__ */ new Set([actor, ...protectedAdmins()])];
   if ([target.telegram_id, target.former_telegram_id].some((chat) => chat && protectedChats.includes(chat))) {
     throw new PortalError(403, "\u062D\u0633\u0627\u0628 \u0645\u062F\u06CC\u0631 \u0627\u0632 \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
   }
@@ -96,11 +98,11 @@ async function showProfile(chat, account, editUrl) {
     ...account.active ? [[{ text: "\u0648\u06CC\u0631\u0627\u06CC\u0634 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628", web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: "acct:withdraw" }]] : [],
     items,
     ...account.active ? [[{ text: resetLabel, callback_data: "acct:reset" }]] : [],
-    ...account.active && chat === managementOwner().telegram ? [[{ text: jetonGrantLabel, callback_data: "jeton:open" }]] : []
+    ...account.active && (chat === managementOwner().telegram || (await botGrants(chat)).some((right) => right.startsWith("jetons"))) ? [[{ text: jetonGrantLabel, callback_data: "jeton:open" }]] : []
   ] });
 }
 async function manageAccountRow(chat, id) {
-  if (!admins().includes(chat) || !uuidPattern.test(id)) return;
+  if (!uuidPattern.test(id) || !await botAllowed(chat, "accountEdit", admins().includes(chat))) return;
   const account = await accountById(id);
   if (!account) return send(chat, "\u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u062F\u06CC\u06AF\u0631 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F. \u0641\u0647\u0631\u0633\u062A \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u0631\u0627 \u062F\u0648\u0628\u0627\u0631\u0647 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
   if (account.telegram_id && admins().includes(account.telegram_id)) return send(chat, "\u062D\u0633\u0627\u0628 \u0645\u062F\u06CC\u0631 \u0627\u0632 \u0627\u06CC\u0646 \u0645\u0646\u0648 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
@@ -142,7 +144,7 @@ async function handleAccountReason(chat, prompt, text) {
   const operation = Object.keys(reasons).find((key) => reasons[key] === label);
   if (!operation || extra || !uuidPattern.test(id ?? "")) return false;
   const target = await accountById(id);
-  if (!target || target.telegram_id && admins().includes(target.telegram_id) || (operation === "withdraw" ? !target.active || target.telegram_id !== chat : !admins().includes(chat))) {
+  if (!target || target.telegram_id && admins().includes(target.telegram_id) || (operation === "withdraw" ? !target.active || target.telegram_id !== chat : !await botAllowed(chat, "accountEdit", admins().includes(chat)))) {
     await send(chat, "\u0627\u06CC\u0646 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     return true;
   }
@@ -161,14 +163,14 @@ async function handleAccountCallback(callback, refresh, reset) {
   const answer = (text) => telegram("answerCallbackQuery", { callback_query_id: callback.id, text });
   const [, operation, id, sourceId] = callback.data?.split(":") ?? [];
   const messageId = asMessageId(callback.message?.message_id);
-  const isAdmin = admins().includes(chat);
+  const isAdmin = await botAllowed(chat, "accountEdit", admins().includes(chat));
   if (operation === "status" || operation === "withdraw" || operation === "reset") {
     const account = await accountForChat(chat);
     if (!account) return answer("\u062D\u0633\u0627\u0628 \u0645\u062A\u0635\u0644 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
     await answer("");
     if (operation === "status") await send(chat, statusMessage(account));
     else if (operation === "reset") await reset(chat);
-    else if (account.active && !isAdmin) await send(chat, reasonPrompt("withdraw", account.id), { force_reply: true, selective: true });
+    else if (account.active && !admins().includes(chat)) await send(chat, reasonPrompt("withdraw", account.id), { force_reply: true, selective: true });
     else await send(chat, "\u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u0627\u0645\u06A9\u0627\u0646 \u0627\u0631\u0633\u0627\u0644 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062D\u0630\u0641 \u0646\u062F\u0627\u0631\u062F.");
     return;
   }
@@ -189,7 +191,7 @@ async function handleAccountCallback(callback, refresh, reset) {
     }
     if (task.operation !== "withdraw" && task.actor_chat !== chat) return answer("\u0627\u062C\u0627\u0632\u0647\u0654 \u0628\u0631\u0631\u0633\u06CC \u0627\u06CC\u0646 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F.");
     const target2 = await accountById(task.profile_id);
-    const outcome = await rpc("portal_decide_account_action", { p_request: id, p_accept: operation === "yes", p_protected: admins() });
+    const outcome = await rpc("portal_decide_account_action", { p_request: id, p_accept: operation === "yes", p_protected: protectedAdmins() });
     if (outcome === "gone" || outcome === "protected") {
       const status2 = "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062F\u06CC\u06AF\u0631 \u0642\u0627\u0628\u0644 \u0627\u0646\u062C\u0627\u0645 \u0646\u06CC\u0633\u062A.";
       await Promise.all([answer(status2), editCard(chat, messageId, status2)]);

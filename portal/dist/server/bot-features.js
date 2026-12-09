@@ -1,3 +1,4 @@
+import { botAllowed } from "./admin-grants.js";
 import { admins } from "./account-review.js";
 import { query, rpc, write } from "./portal-store.js";
 import { telegram, TelegramDeliveryError } from "./telegram-delivery.js";
@@ -18,7 +19,7 @@ async function preferences() {
   return item;
 }
 async function birthdayMenu(chat) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "birthday", admins().includes(chat))) return;
   const item = await preferences();
   await send(chat, `${birthdayLabel} ${item.birthday_enabled ? "\u0641\u0639\u0627\u0644 \u0627\u0633\u062A" : "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A"}. \u0632\u0645\u0627\u0646 \u0627\u0631\u0633\u0627\u0644: \u06F9 \u0635\u0628\u062D \u0628\u0647 \u0648\u0642\u062A \u062A\u0647\u0631\u0627\u0646.
 
@@ -32,7 +33,7 @@ ${item.birthday_template}`, {
 }
 async function handleBirthdayCallback(callback) {
   const chat = callback.message?.chat;
-  if (chat?.type !== "private" || chat.id !== callback.from?.id || typeof callback.id !== "string" || !admins().includes(String(chat.id))) return;
+  if (chat?.type !== "private" || chat.id !== callback.from?.id || typeof callback.id !== "string" || !await botAllowed(String(chat.id), "birthday", admins().includes(String(chat.id)))) return;
   const recipient = String(chat.id);
   const operation = callback.data?.split(":")[1];
   await telegram("answerCallbackQuery", { callback_query_id: callback.id }).catch(() => {
@@ -43,7 +44,7 @@ async function handleBirthdayCallback(callback) {
   await birthdayMenu(recipient);
 }
 async function saveBirthdayTemplate(chat, text) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat, "birthday", admins().includes(chat))) return;
   if (!text.includes("{name}") || text.length > 800) {
     await send(chat, "\u0645\u062A\u0646 \u0628\u0627\u06CC\u062F \u062D\u062F\u0627\u06A9\u062B\u0631 \u06F8\u06F0\u06F0 \u0646\u0648\u06CC\u0633\u0647 \u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F \u0648 \u0634\u0627\u0645\u0644 {name} \u0628\u0627\u0634\u062F.");
     return send(chat, birthdayPrompt, { force_reply: true });

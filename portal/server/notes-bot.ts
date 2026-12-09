@@ -1,3 +1,4 @@
+import { botAllowed } from './admin-grants.js';
 import { type ReviewCallback } from './account-review.js';
 import { ownerTelegram } from './presence.js';
 import { limit, query, write } from './portal-store.js';
@@ -28,7 +29,7 @@ export async function notesMenu(chat: string) {
   await telegram('sendMessage', {
     chat_id: chat,
     text: url ? 'برای دسترسی به جزوه‌خونه، گروه تلگرام را باز کنید.' : 'لینک گروه جزوه‌خونه هنوز تنظیم نشده است.',
-    reply_markup: { inline_keyboard: [...rows, ...(chat === ownerTelegram ? [[{ text: 'تنظیم لینک گروه', callback_data: 'notes:link' }]] : [])] },
+    reply_markup: { inline_keyboard: [...rows, ...(await botAllowed(chat,'notes',chat===ownerTelegram) ? [[{ text: 'تنظیم لینک گروه', callback_data: 'notes:link' }]] : [])] },
     link_preview_options: { is_disabled: true },
   });
   if (url) {
@@ -39,14 +40,14 @@ export async function notesMenu(chat: string) {
 
 export async function openNotesSettings(callback: ReviewCallback) {
   const chat = callback.message?.chat;
-  if (typeof callback.id !== 'string' || chat?.type !== 'private' || chat.id !== callback.from?.id || String(chat.id) !== ownerTelegram) return;
+  if (typeof callback.id !== 'string' || chat?.type !== 'private' || chat.id !== callback.from?.id || !await botAllowed(String(chat.id),'notes',String(chat.id)===ownerTelegram)) return;
   await telegram('answerCallbackQuery', { callback_query_id: callback.id });
   await telegram('sendMessage', { chat_id: ownerTelegram, text: notesPrompt, reply_markup: { force_reply: true },
     link_preview_options: { is_disabled: true } });
 }
 
 export async function saveNotesLink(chat: string, replyTo: string | undefined, value: string) {
-  if (chat !== ownerTelegram || (replyTo !== notesPrompt && replyTo !== legacyNotesPrompt)) return false;
+  if ((replyTo !== notesPrompt && replyTo !== legacyNotesPrompt) || !await botAllowed(chat,'notes',chat===ownerTelegram)) return false;
   await limit('notes-link:' + chat, 15);
   const url = groupUrl(value);
   if (!url && value !== '-') {

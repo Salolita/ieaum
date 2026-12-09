@@ -1,3 +1,5 @@
+import { botAllowed } from './admin-grants.js';
+import { ownerTelegram } from './presence.js';
 import { admins, type ReviewCallback } from './account-review.js';
 import { randomUUID } from 'node:crypto';
 import { recordBotContact } from './bot-contacts.js';
@@ -29,8 +31,8 @@ async function loadStatus(chat: string, id?: string) {
 }
 
 export async function showAnnouncementStatus(chat: string) {
-  if (!admins().includes(chat)) return;
-  const status = await loadStatus(chat);
+  if (!await botAllowed(chat,'delivery',admins().includes(chat))) return;
+  const status = await loadStatus(chat) ?? (!admins().includes(chat) ? await loadStatus(ownerTelegram) : null);
   if (status) await send(chat, status.text, status.reply_markup);
   else await send(chat, 'هنوز اطلاع‌رسانی ثبت‌شده‌ای برای شما وجود ندارد.');
 }
@@ -109,7 +111,7 @@ export async function decideAnnouncement(callback: ReviewCallback) {
   const answer = (text: string) => telegram('answerCallbackQuery', { callback_query_id: callback.id, text }).catch(() => {});
   const [action, id] = (typeof callback.data === 'string' ? callback.data : '').split(':');
   const chat = callback.message?.chat;
-  if (chat?.type !== 'private' || chat.id !== callback.from?.id || !admins().includes(String(chat.id))
+  if (chat?.type !== 'private' || chat.id !== callback.from?.id || !await botAllowed(String(chat.id),action==='announce-status'?'delivery':'broadcast',admins().includes(String(chat.id)))
     || !uuidPattern.test(id ?? '') || !['announce-send', 'announce-all', 'announce-accounts', 'announce-send-all', 'announce-send-accounts', 'announce-cancel', 'announce-stop', 'announce-status'].includes(action)) {
     await answer('اجازهٔ انجام این کار را ندارید.');
     return;
@@ -119,7 +121,7 @@ export async function decideAnnouncement(callback: ReviewCallback) {
   const messageId = callback.message?.message_id;
   const edit = (text: string) => editAnnouncement(owner, messageId, text);
   if (action === 'announce-status') {
-    const status = await loadStatus(owner, id);
+    const status = await loadStatus(owner, id) ?? (!admins().includes(owner) ? await loadStatus(ownerTelegram,id) : null);
     if (!status) return answer('وضعیت این اطلاع‌رسانی در دسترس نیست.');
     // A repeat refresh with identical text is a no-op in Telegram.
     if (messageId) await telegram('editMessageText', { chat_id: owner, message_id: messageId, ...status, link_preview_options })

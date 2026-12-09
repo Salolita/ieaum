@@ -1,3 +1,4 @@
+import { botAllowed } from './admin-grants.js';
 import {
   AuthAccountExists, internalEmail, limit, PortalError, query, rpc, setting, supabase, uuidPattern, verifyPassword, write,
 } from './portal-store.js';
@@ -131,7 +132,7 @@ export async function notifyMembershipLogin(id: string) {
 }
 
 export async function pendingReviews(chat: string) {
-  if (!admins().includes(chat)) return;
+  if (!await botAllowed(chat,'reviews',admins().includes(chat))) return;
   const accounts = await query<AccountRequest[]>('portal_profiles', {
     review_status: 'eq.pending', select: requestFields, order: 'requested_at.asc', limit: '10',
   });
@@ -152,7 +153,7 @@ export async function decideReview(callback: ReviewCallback) {
   const chat = callback.message?.chat;
   const delegated = String(chat?.id) === membershipReviewer;
   if (chat?.type !== 'private' || chat.id !== callback.from?.id
-    || !(admins().includes(String(chat.id)) || delegated)
+    || !await botAllowed(String(chat.id),'reviews',admins().includes(String(chat.id)) || delegated)
     || (decision !== 'approve' && decision !== 'reject') || !uuidPattern.test(id ?? '')) {
     await answer('اجازهٔ انجام این کار را ندارید.');
     return;
