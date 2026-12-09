@@ -1,3 +1,4 @@
+import { type AdminAccess } from '../../portal/admin-permissions';
 import { useState } from 'react';
 import type { ControlActivity, ControlMetric, ControlRange, ControlUsageTime } from '../../portal/control-center';
 import { QuizPanel } from '../../portal/client/components/QuizPanel';
@@ -216,28 +217,30 @@ function Delivery({id,close}: {id:string;close:()=>void}) {
   </div>;
 }
 
-export function DashboardPage({section,query,navigate,exports}: {section:Section;query:URLSearchParams;navigate:Navigate;exports:Export[]}) {
+export function DashboardPage({section,query,navigate,exports,rights}: {section:Section;query:URLSearchParams;navigate:Navigate;exports:Export[];rights:AdminAccess}) {
+  const owner=rights.owner!==false;
+  const allowed=(permission:string)=>owner || rights.permissions?.some(right=>right===permission)===true;
   switch(section) {
     case 'overview':return <Overview navigate={navigate}/>;
     case 'usage':return <Usage/>;
     case 'services':return <Services detail={query.get('detail')} navigate={navigate}/>;
-    case 'site-content':return <ContentPage/>;
-    case 'comments':return <CommentsPage query={query}/>;
-    case 'accounts':return <AccountPage review={false}/>;
-    case 'account-reviews':return <AccountPage review/>;
+    case 'site-content':return <ContentPage editable={allowed('site-content.edit')}/>;
+    case 'comments':return <CommentsPage query={query} editable={allowed('comments.edit')}/>;
+    case 'accounts':return <AccountPage review={false} editable={allowed('accounts.edit')}/>;
+    case 'account-reviews':return <AccountPage review editable={allowed('account-reviews.edit')}/>;
     case 'numeralab':return <NumeralabPage navigate={navigate}/>;
-    case 'presentations':return <PresentationsPage/>;
+    case 'presentations':return <PresentationsPage editable={allowed('presentations.edit')}/>;
     case 'live-code':return <div className="cc-stack"><ServiceProbe service="live-code"/>
       <div className="cc-card cc-stack"><p>تاریخچهٔ اجرای کد و وضعیت نشست در این داشبورد ثبت نمی‌شود.</p>
         <a className="cc-button" href="https://livecode.ieaum.ir/" target="_blank" rel="noopener noreferrer">باز کردن Live Code ↗</a></div></div>;
-    case 'quizzes':return <div className="cc-card account-ui"><QuizPanel role="teacher" management showSamples request={api}/></div>;
+    case 'quizzes':return <div className="cc-card account-ui"><QuizPanel role="teacher" management showSamples={owner} request={api} canCreate={allowed('quizzes.create')} canEdit={allowed('quizzes.edit')}/></div>;
     case 'departures':return <div className="cc-stack"><p>این گزارش خروج‌های موقت ثبت‌شده در حالت گزارش سایت را نشان می‌دهد.</p>
       <PagedTable action="departures" columns={['نام','سرویس','جلسه','زمان تهران']} initial={{day:query.get('day')??today()}}
         filters={[{key:'day',label:'روز گزارش به‌وقت تهران',type:'date'},
           {key:'service',label:'سرویس',options:[['presentation','ارائه‌طوری'],['quiz','آزمون'],['livecode','اجرای زنده کد']]}]}/></div>;
     case 'andaz':return <AndazPage/>;
-    case 'talent':return <TalentPage initialRange={query.get('range')??''}/>;
-    case 'notes':return <NotesPage/>;
+    case 'talent':return <TalentPage initialRange={query.get('range')??''} editable={allowed('talent.edit')}/>;
+    case 'notes':return <NotesPage editable={allowed('notes.edit')}/>;
     case 'menchak':return <MenchakPage/>;
     case 'telegram':return <TelegramPage/>;
     case 'reports':return <div className="cc-stack">

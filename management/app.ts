@@ -23,6 +23,7 @@ const managementView = (value: string | null | undefined) =>
   value === 'report' || value === 'quizzes' || value === 'andaz' ? value : 'rooms';
 let view = managementView(new URLSearchParams(location.search).get('view'));
 let quizzesMounted = false;
+let canEditRooms = false;
 let showQuizSamples = false;
 let andazMounted = false;
 let page = 1;
@@ -46,7 +47,7 @@ function roomCard(room: Room) {
   article.append(line(room.title), line(`${room.owner?.first_name ?? ''} ${room.owner?.last_name ?? ''} · ${room.moderation_disabled ? 'غیرفعال توسط مدیر' : room.published ? 'منتشرشده' : 'پیش‌نویس'}`));
   const actions = document.createElement('div');
   actions.className = 'actions';
-  for (const [action, label] of [[room.moderation_disabled ? 'enable' : 'disable', room.moderation_disabled ? 'فعال‌سازی' : 'غیرفعال‌سازی'], ['delete', 'حذف دائمی']]) {
+  if (canEditRooms) for (const [action, label] of [[room.moderation_disabled ? 'enable' : 'disable', room.moderation_disabled ? 'فعال‌سازی' : 'غیرفعال‌سازی'], ['delete', 'حذف دائمی']]) {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'button secondary'; button.textContent = label;
     button.addEventListener('click', async () => {
@@ -91,7 +92,7 @@ function roomCard(room: Room) {
             }
           });
           li.append(name);
-          if (item.id && !room.moderation_disabled) li.append(remove);
+          if (canEditRooms && item.id && !room.moderation_disabled) li.append(remove);
           rows.append(li);
         }
         const csv = document.createElement('button');
@@ -175,19 +176,20 @@ buttons.forEach((button) => button.addEventListener('click', () => {
 day.addEventListener('change', () => { page = 1; void load(); });
 previous.addEventListener('click', () => { page--; void load(); });
 next.addEventListener('click', () => { page++; void load(); });
-void request<{ canManage: boolean; canManageQuizzes: boolean }>('&scope=access').then((result) => {
-  if (!result.canManage && !result.canManageQuizzes) {
+void request<{ canManage: boolean; canManageQuizzes: boolean; sections?:string[] }>('&scope=access').then((result) => {
+  const grants=result.sections??[];
+  canEditRooms=result.canManage || grants.includes('legacy.rooms.edit');
+  const permitted = (next:string) => result.canManage || (next==='quizzes'
+    ? result.canManageQuizzes : next==='rooms' ? canEditRooms || grants.includes('legacy.rooms') : grants.includes('legacy.'+next));
+  const first=buttons.find(button=>permitted(managementView(button.dataset.view)));
+  if (!first) {
     status.textContent = 'این بخش مخصوص مدیر IEAUM است.';
     if (view === 'quizzes') login.href = '/panel/?quizzes=manage';
     login.hidden = false;
     return;
   }
-  if (!result.canManage) {
-    view = 'quizzes';
-    for (const button of buttons) button.hidden = button.dataset.view !== 'quizzes';
-  }
-  const andazButton = buttons.find(button => button.dataset.view === 'andaz');
-  if (andazButton) andazButton.hidden = !result.canManage;
+  if (!permitted(view)) view=managementView(first.dataset.view);
+  for (const button of buttons) button.hidden=!permitted(managementView(button.dataset.view));
   showQuizSamples = result.canManage;
   content.hidden = false;
   void load();

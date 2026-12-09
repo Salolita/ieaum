@@ -124,11 +124,11 @@ function Contacts() {
   const contact = useData<{content:ContactContent}>({action:'contacts:read'});
   return contact.value?<ContactEditor initial={contact.value.content}/>:<LoadState error={contact.error} retry={contact.retry}/>;
 }
-export function ContentPage() {
+export function ContentPage({editable=true}:{editable?:boolean}) {
   const [view,setView] = useState<'home'|'contacts'>('home');
   return <div className="cc-stack">
     <div className="cc-actions"><button className="cc-button" aria-pressed={view==='home'} onClick={()=>setView('home')}>صفحهٔ خانه</button>
       <button className="cc-button" aria-pressed={view==='contacts'} onClick={()=>setView('contacts')}>ارتباط با ما</button></div>
-    {view==='home'?<Home/>:<Contacts/>}
+    <fieldset disabled={!editable} className="cc-admin-read-only">{view==='home'?<Home/>:<Contacts/>}</fieldset>
   </div>;
 }

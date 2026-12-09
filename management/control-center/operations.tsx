@@ -13,7 +13,7 @@ type FormAction = {row:ControlRow;command:string};
 const deliveryText = (delivery?:string) => delivery==='sent'?' اعلان تلگرام ارسال شد.' : delivery==='failed'?' تغییر ثبت شد و ارسال اعلان ناموفق بود.'
   : delivery==='unlinked'?' حساب به تلگرام متصل نیست.':'';
 
-export function AccountPage({review}: {review:boolean}) {
+export function AccountPage({review,editable=true}: {review:boolean;editable?:boolean}) {
   const [revision,setRevision] = useState(0);
   const [selected,setSelected] = useState<FormAction>();
   const [reason,setReason] = useState('');
@@ -34,11 +34,11 @@ export function AccountPage({review}: {review:boolean}) {
     <PagedTable action={review?'account-reviews':'accounts'} columns={userFields} revision={revision}
       filters={[accountSearch,roleFilter,...(review?[{key:'range',label:'زمان درخواست',options:rangeOptions}]
         :[{key:'active',label:'وضعیت حساب',options:[['true','فعال'],['false','غیرفعال']] as const}])]}
-      actions={row=>row.actions?.map(command=><button key={command} className="cc-button" onClick={()=>{setReason('');setSelected({row,command});}}>{operations[command]}</button>)}/>
+      actions={row=>row.actions?.filter(command=>editable||command==='participants').map(command=><button key={command} className="cc-button" onClick={()=>{setReason('');setSelected({row,command});}}>{operations[command]}</button>)}/>
   </div>;
 }
 
-export function CommentsPage({query}: {query:URLSearchParams}) {
+export function CommentsPage({query,editable=true}: {query:URLSearchParams;editable?:boolean}) {
   const [revision,setRevision] = useState(0);
   const [selected,setSelected] = useState<FormAction>();
   const [message,setMessage] = useState('');
@@ -54,15 +54,15 @@ export function CommentsPage({query}: {query:URLSearchParams}) {
     <PagedTable action="comments" columns={['نام','شیوهٔ ارسال','متن','پاسخ مدیر','زمان']} revision={revision}
       initial={{range:query.get('range')??''}} fixed={query.get('unanswered')==='true'?{unanswered:true}:{}}
       filters={[{key:'search',label:'جست‌وجو در نام یا متن'},{key:'visibility',label:'شیوهٔ ارسال',options:[['public','عمومی'],['private','خصوصی']]},{key:'range',label:'بازه',options:rangeOptions}]}
-      actions={row=>row.actions?.map(command=><button key={command} className="cc-button" onClick={()=>{setMessage(String(row.cells[3]??''));setSelected({row,command});}}>{operations[command]}</button>)}/>
+      actions={row=>row.actions?.filter(command=>editable||command==='participants').map(command=><button key={command} className="cc-button" onClick={()=>{setMessage(String(row.cells[3]??''));setSelected({row,command});}}>{operations[command]}</button>)}/>
   </div>;
 }
 
-export function PresentationsPage({initialId}: {initialId?:string}) {
+export function PresentationsPage({initialId,editable=true}: {initialId?:string;editable?:boolean}) {
   const [revision,setRevision] = useState(0);
   const [selected,setSelected] = useState<FormAction>();
   const [roster,setRoster] = useState<{id:string;title:string;canRemove:boolean}|undefined>(initialId
-    ? {id:initialId,title:'حضور ارائه',canRemove:true} : undefined);
+    ? {id:initialId,title:'حضور ارائه',canRemove:editable} : undefined);
   return <div className="cc-stack">
     {selected&&<ActionBox title={operations[selected.command]+' «'+selected.row.cells[0]+'»'} danger={selected.command==='delete'}
       onCancel={()=>setSelected(undefined)} onConfirm={async()=>{
@@ -76,8 +76,8 @@ export function PresentationsPage({initialId}: {initialId?:string}) {
     <PagedTable tableClass="cc-presentation-table" action="presentations" columns={['عنوان','سازنده','انتشار','دسترسی','تعداد اسلاید','انقضا']} revision={revision}
       filters={[{key:'search',label:'عنوان ارائه'},{key:'published',label:'انتشار',options:[['true','منتشرشده'],['false','پیش‌نویس']]},
         {key:'moderation_disabled',label:'دسترسی',options:[['false','فعال'],['true','غیرفعال']]}]}
-      actions={row=>row.actions?.map(command=><button className="cc-button" key={command} onClick={()=>{
-        if(command==='participants')setRoster({id:row.id,title:String(row.cells[0]),canRemove:row.actions?.includes('disable')??false});
+      actions={row=>row.actions?.filter(command=>editable||command==='participants').map(command=><button className="cc-button" key={command} onClick={()=>{
+        if(command==='participants')setRoster({id:row.id,title:String(row.cells[0]),canRemove:editable && (row.actions?.includes('disable')??false)});
         else setSelected({row,command});
       }}>{operations[command]}</button>)}/>
     {roster&&<Participants key={roster.id} {...roster} close={()=>setRoster(undefined)}/>}

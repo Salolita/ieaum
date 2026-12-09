@@ -13,7 +13,7 @@ async function request<T>(body:Record<string,unknown>, signal:AbortSignal): Prom
   return data as T;
 }
 
-export function ManualJetons({onClose}: {onClose:()=>void}) {
+export function ManualJetons({onClose,operations=['add','remove']}: {onClose:()=>void;operations?:readonly JetonOperation[]}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const active=useRef<AbortController|null>(null);
   const [operation,setOperation]=useState<JetonOperation>();
@@ -53,7 +53,7 @@ export function ManualJetons({onClose}: {onClose:()=>void}) {
     <div className="panel-jeton-content">
       <h2 id="jeton-heading">{jetonGrantLabel}</h2>
       {!operation?<div className="panel-jeton-actions">
-        {Object.entries(jetonOperations).map(([key,label])=><button type="button" className="button" key={key}
+        {Object.entries(jetonOperations).filter(([key])=>operations.some(op=>op===key)).map(([key,label])=><button type="button" className="button" key={key}
           onClick={()=>setOperation(key as JetonOperation)}>{label}</button>)}
       </div>:done?<p role="status">{done}</p>:selected ? confirmation
         ?<form onSubmit={event=>{

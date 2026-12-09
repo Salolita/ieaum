@@ -17,8 +17,8 @@ interface Result { score: number; submitted_at: string; portal_profiles: { first
 type Group = {id: string; name: string};
 type GroupDraft = {id?: string; name: string; names: string[]};
 
-export function QuizPanel({ role, management = false, showSamples = false, request = accountRequest }: {
-  role: 'student' | 'teacher'; management?: boolean; showSamples?: boolean; request?: typeof accountRequest;
+export function QuizPanel({ role, management = false, showSamples = false, canCreate = true, canEdit = true, request = accountRequest }: {
+  role: 'student' | 'teacher'; management?: boolean; showSamples?: boolean; canCreate?: boolean; canEdit?: boolean; request?: typeof accountRequest;
 }) {
   const portal = <T,>(data: Record<string, unknown>) => request<T>(management ? { ...data, management: true } : data);
   const selectedQuiz = useRef<string | undefined>(undefined);
@@ -169,10 +169,10 @@ export function QuizPanel({ role, management = false, showSamples = false, reque
       {groupError ? <div className="flex flex-wrap gap-3 items-center">
         <p role="alert">{groupError}</p><button type="button" className={button} onClick={() => void loadGroups()}>تلاش دوباره</button>
       </div> : <>
-        <div><button type="button" className={button} onClick={() => setGroupDraft({name:'',names:[]})}>ساخت گروه</button></div>
+        <div>{canEdit&&<button type="button" className={button} onClick={() => setGroupDraft({name:'',names:[]})}>ساخت گروه</button>}</div>
         {groups?.length ? <ul className="quiz-form">{groups.map(group => <li key={group.id} className="quiz-group rounded-lg border border-slate-200 p-3">
           <strong>{group.name}</strong>
-          <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
+          <button type="button" className={button} disabled={busy||!canEdit} onClick={() => void perform(async () => {
             setGroupDraft(await groupMembers(group.id));
           })}>ویرایش گروه</button>
         </li>)}</ul> : <p>{groups ? 'هنوز گروهی ایجاد نشده است.' : 'در حال دریافت گروه‌ها…'}</p>}
@@ -221,12 +221,12 @@ export function QuizPanel({ role, management = false, showSamples = false, reque
       <li key={quiz.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3">
         <span>{quiz.title}</span><strong>{scores[quiz.id]} از {quiz.questionCount ?? quiz.content.length}</strong>
       </li>)}</ul> : <p className="text-slate-600">هنوز نمره‌ای ثبت نشده است.</p>)}
-    {role === 'teacher' && <details hidden={view !== 'quizzes'} open={editorOpen} onToggle={event => setEditorOpen(event.currentTarget.open)}
+    {role === 'teacher' && (canCreate || Boolean(editing)) && <details hidden={view !== 'quizzes'} open={editorOpen} onToggle={event => setEditorOpen(event.currentTarget.open)}
       className="rounded-xl border border-slate-200 p-4">
       <summary className="cursor-pointer font-bold">{editing ? 'ویرایش آزمون' : 'ساخت آزمون جدید'}</summary>
       <form className="mt-4 quiz-form" onSubmit={create} key={formVersion}>
         <p className="text-sm text-slate-600">اعلان پس از انتشار آزمون برای دانشجویان منتخب ارسال می‌شود.</p>
-        {showSamples && !editing && <div className="flex flex-wrap gap-2">
+        {showSamples && canCreate && !editing && <div className="flex flex-wrap gap-2">
         <button type="button" className={button} onClick={() => {
           setCount(2); setTitle('نمونهٔ دونیم‌سازی'); setSample('bisection'); setFormVersion((version) => version + 1);
         }}>بارگذاری نمونهٔ دونیم‌سازی</button>
@@ -286,13 +286,13 @@ export function QuizPanel({ role, management = false, showSamples = false, reque
       {role === 'teacher' ? <>
         <p className="text-sm text-slate-600">{quiz.published ? quiz.deadline_at && Date.parse(quiz.deadline_at) <= Date.now() ? 'پایان‌یافته' : 'منتشر شده' : 'پیش‌نویس'} · {quiz.audience?.length ?? 0} دانشجوی مجاز</p>
         <div className="flex flex-wrap gap-2">
-          {(!quiz.published || management) &&
+          {canEdit && (!quiz.published || management) &&
             <button className={button} disabled={busy} onClick={() => {
               setEditing(quiz); setTitle(quiz.title); setAudience(quiz.audience?.join(', ') ?? ''); setSample(null); setCount(quiz.content.length); setFormVersion((version) => version + 1); setEditorOpen(true);
               setCourse(quiz.course_name); setDueDate(quiz.deadline_at ? quizDate(new Date(Date.parse(quiz.deadline_at) - 1000)) : '');
               setDuration(quiz.duration_minutes?.toString() ?? '');
             }}>{quiz.published ? 'ویرایش آزمون' : 'ویرایش پیش‌نویس'}</button>}
-          {!quiz.published && <>
+          {canEdit && !quiz.published && <>
             <button className={button} disabled={busy || editing?.id === quiz.id} onClick={() => void perform(async () => {
               const { delivery } = await portal<{ delivery?: { sent: number; unlinked: number; failed: number; inactive: number } | null }>({ action: 'quiz:publish', id: quiz.id });
               await load();
@@ -300,7 +300,7 @@ export function QuizPanel({ role, management = false, showSamples = false, reque
                 : delivery === null ? ' وضعیت ارسال اعلان در دسترس نیست.' : ''));
             })}>انتشار آزمون</button>
           </>}
-          {management && <>
+          {management && canEdit && <>
             <button className={button} disabled={busy} onClick={() => {
               if (!window.confirm('آزمون و همهٔ پاسخ‌های آن برای همیشه حذف شوند؟')) return;
               void perform(async () => {
@@ -320,7 +320,7 @@ export function QuizPanel({ role, management = false, showSamples = false, reque
               });
             }}>بازنشانی آزمون</button>
           </>}
-          {management && quiz.published && (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) &&
+          {management && canEdit && quiz.published && (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) &&
             <button className={button} disabled={busy} onClick={() => {
               if (!window.confirm('پاسخ‌گویی به این آزمون پایان یابد؟')) return;
               void perform(async () => {

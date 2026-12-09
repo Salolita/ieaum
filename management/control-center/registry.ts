@@ -1,7 +1,7 @@
 import { controlCenterPath } from '../../portal/control-center';
 
 export const navigation = [
-  {label:'شروع', routes:[['overview','نمای کلی مدیریت'],['services','فهرست سرویس‌ها'],['usage','نرخ استفاده از سرویس‌ها']]},
+  {label:'شروع', routes:[['admins','مدیریت ادمین‌ها'],['overview','نمای کلی مدیریت'],['services','فهرست سرویس‌ها'],['usage','نرخ استفاده از سرویس‌ها']]},
   {label:'سایت و کاربران', routes:[['site-content','محتوای سایت و ارتباط با ما'],['comments','دیدگاه‌های عمومی و خصوصی'],
     ['accounts','کاربران و حساب‌ها'],['account-reviews','درخواست‌های عضویت']]},
   {label:'آموزش و کلاس', routes:[['numeralab','نامرالب'],['presentations','ارائه‌طوری'],['live-code','اجرای زنده کد'],

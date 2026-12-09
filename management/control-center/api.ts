@@ -1,3 +1,4 @@
+import type { AdminAccess } from '../../portal/admin-permissions';
 import { controlCenterEndpoint } from '../../portal/control-center';
 
 let session: AbortController | undefined;
@@ -22,6 +23,7 @@ export async function checkAccess(signal: AbortSignal) {
   const response = await fetch(controlCenterEndpoint,{signal,credentials:'same-origin',cache:'no-store'});
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.authorized !== true) throw new ControlCenterError(result?.error ?? 'بررسی دسترسی انجام نشد.',response.status);
+  return result as AdminAccess;
 }
 
 async function request(data: Record<string, unknown>, signal?: AbortSignal) {

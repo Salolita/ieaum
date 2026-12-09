@@ -43,7 +43,7 @@ export function AndazPage() {
   </div>;
 }
 
-export function TalentPage({initialRange}: {initialRange:string}) {
+export function TalentPage({initialRange,editable=true}: {initialRange:string;editable?:boolean}) {
   const [tab,setTab] = useState<'request'|'skills'|'delivery'|'topics'>('request');
   const columns = tab==='request'?['موضوع','نوع','وضعیت','زمان ثبت']:
     tab==='skills'?['مهارت','تازه‌سازی']:['نوع پیام','وضعیت','تعداد تلاش','زمان ثبت'];
@@ -52,13 +52,13 @@ export function TalentPage({initialRange}: {initialRange:string}) {
       {([['request','درخواست‌های یادگیری'],['skills','مهارت‌ها'],['delivery','وضعیت تحویل اعلان'],['topics','مدیریت موضوعات']] as const).map(([key,label])=>
         <button className="cc-button" key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}
     </div>
-    {tab==='topics'?<TalentTopics/>:<PagedTable key={tab} action="talent" fixed={{kind:tab}} columns={columns} initial={{range:initialRange}}
+    {tab==='topics'?<TalentTopics editable={editable}/>:<PagedTable key={tab} action="talent" fixed={{kind:tab}} columns={columns} initial={{range:initialRange}}
       filters={[{key:'range',label:'بازه',options:rangeOptions},...(tab==='request'?[{key:'search',label:'موضوع'},
         {key:'state',label:'وضعیت',options:[['open','باز'],['matched','تطبیق‌شده'],['cancelled','لغوشده']] as const}]:[])]}/>}
   </div>;
 }
 
-function TalentTopics() {
+function TalentTopics({editable}:{editable:boolean}) {
   const [kind,setKind]=useState<TopicKind>('skill');
   const [category,setCategory]=useState('');
   const [title,setTitle]=useState('');
@@ -66,7 +66,7 @@ function TalentTopics() {
   const [busy,setBusy]=useState(false);
   const topics=useData<{topics:Topic[]}>({action:'talent:topics'});
   return <div className="cc-stack">
-    <form className="cc-card cc-stack" onSubmit={async event=>{
+    {editable&&<form className="cc-card cc-stack" onSubmit={async event=>{
       event.preventDefault();
       if(busy)return;
       setBusy(true);setStatus('');
@@ -84,22 +84,23 @@ function TalentTopics() {
         </select></label>
         <label>عنوان<input value={title} required maxLength={120} onChange={event=>setTitle(event.target.value)}/></label>
       </div>
-      <button className="cc-button cc-primary" type="submit" disabled={busy}>{busy?'در حال ثبت…':'افزودن موضوع'}</button>
+      <button className="cc-button cc-primary" type="submit" disabled={busy||!editable}>{busy?'در حال ثبت…':'افزودن موضوع'}</button>
       {status&&<Notice>{status}</Notice>}
-    </form>
+    </form>}
     {topics.value?<Rows columns={['موضوع','نوع','دسته']} rows={topics.value.topics.map(topic=>({id:topic.id,
       cells:[topic.title,topic.kind==='skill'?'مهارت':'درس',topicGroups[topic.kind].find(group=>group.id===topic.category)?.title??topic.category]}))}/>
       :<LoadState error={topics.error} retry={topics.retry}/>}
   </div>;
 }
 
-export function NotesPage() {
+export function NotesPage({editable=true}:{editable?:boolean}) {
   const [url,setUrl] = useState('');
   const [revision,setRevision] = useState(0);
   const [status,setStatus] = useState('');
   const [busy,setBusy] = useState(false);
   const current = useData<{configured:boolean;privateInvite:boolean}>({action:'notes:read'},revision);
   async function save(next:string|null) {
+    if (!editable) return;
     setBusy(true);setStatus('');
     try {await api({action:'notes:save',url:next});setUrl('');setRevision(value=>value+1);setStatus('تنظیمات ذخیره شد.');}
     catch(error){setStatus(errorMessage(error));}finally{setBusy(false);}
@@ -108,10 +109,10 @@ export function NotesPage() {
   return <form className="cc-card cc-stack" onSubmit={event=>{event.preventDefault();void save(url.trim());}}>
     <p>{current.value.configured ? current.value.privateInvite?'لینک خصوصی گروه تنظیم شده است.':'لینک گروه تنظیم شده است.'
       :'لینک گروه هنوز تنظیم نشده است.'}</p>
-    <label>لینک جدید گروه<input maxLength={240} value={url} onChange={event=>setUrl(event.target.value)} dir="ltr" placeholder="https://t.me/…" type="url" required/></label>
-    <div className="cc-actions"><button className="cc-button cc-primary" disabled={busy}>ذخیرهٔ لینک گروه</button>
-      <button className="cc-button" type="button" disabled={busy||!current.value.configured} onClick={()=>{if(window.confirm('لینک گروه برداشته شود؟'))void save(null);}}>حذف لینک</button>
-      <a className="cc-button" href="/notes/">باز کردن جزوه‌خونه</a></div>
+    {editable&&<><label>لینک جدید گروه<input maxLength={240} value={url} onChange={event=>setUrl(event.target.value)} dir="ltr" placeholder="https://t.me/…" type="url" required/></label>
+    <div className="cc-actions"><button className="cc-button cc-primary" disabled={busy||!editable}>ذخیرهٔ لینک گروه</button>
+      <button className="cc-button" type="button" disabled={busy||!current.value.configured} onClick={()=>{if(window.confirm('لینک گروه برداشته شود؟'))void save(null);}}>حذف لینک</button></div></>}
+      <a className="cc-button" href="/notes/">باز کردن جزوه‌خونه</a>
     {status&&<Notice>{status}</Notice>}
   </form>;
 }

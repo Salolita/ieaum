@@ -1,3 +1,5 @@
+import { canOpenDashboard, hasSitePermission, type AdminAccess } from '../../portal/admin-permissions';
+import { AdminsPage } from './admins';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import { api, checkAccess, clearSession, ControlCenterError, errorMessage, openSession } from './api';
@@ -14,6 +16,7 @@ function locationState() {
 
 function AccessGate() {
   const [access,setAccess] = useState<'loading'|'allowed'|'login'|'denied'|'retry'>('loading');
+  const [rights,setRights] = useState<AdminAccess>();
   const [reason,setReason] = useState('');
   const [check,setCheck] = useState(0);
   const stamp = useRef(0);
@@ -47,8 +50,9 @@ function AccessGate() {
 
   useEffect(() => {
     const controller = new AbortController();
-    checkAccess(controller.signal).then(() => {
+    checkAccess(controller.signal).then(data => {
       if (controller.signal.aborted) return;
+      setRights(data);
       openSession();
       setAccess('allowed');
       if (!entryReported.current) {
@@ -68,7 +72,7 @@ function AccessGate() {
     return () => { controller.abort(); clearSession(); };
   },[check]);
 
-  if (access === 'allowed') return <ControlCenter/>;
+  if (access === 'allowed' && rights) return <ControlCenter rights={rights}/>;
   return <main className="cc-gate cc-card">
     <h1>داشبورد جامع مدیریت IEAUM</h1>
     <p role="status">{access === 'loading' ? 'در حال بررسی دسترسی…' : reason}</p>
@@ -77,13 +81,18 @@ function AccessGate() {
   </main>;
 }
 
-function ControlCenter() {
+function ControlCenter({rights}:{rights:AdminAccess}) {
   const [locationView,setLocationView] = useState(locationState);
   const [search,setSearch] = useState('');
   const [open,setOpen] = useState(false);
   const [collapsed,setCollapsed] = useState<Record<string,boolean>>({});
   const [exports,setExports] = useState<{filename:string;createdAt:string}[]>([]);
-  const { section, query } = locationView;
+  const owner=rights.owner!==false;
+  const grants=rights.permissions??[];
+  const can=(section:Section)=>owner || (section!=='admins' && hasSitePermission(grants,section));
+  const links=navigation.flatMap(group=>[...group.routes]).filter(([id])=>can(id));
+  const {query}=locationView;
+  const section=can(locationView.section) ? locationView.section : locationView.section==='overview' ? links[0]?.[0] : undefined;
 
   useEffect(() => {
     const back = () => setLocationView(locationState());
@@ -92,9 +101,10 @@ function ControlCenter() {
     window.addEventListener('control-center:export',record);
     return () => { window.removeEventListener('popstate',back);window.removeEventListener('control-center:export',record); };
   },[]);
-  useEffect(() => { document.title = titles.get(section) + ' — مدیریت IEAUM'; },[section]);
+  useEffect(() => { document.title = (section ? titles.get(section) : 'داشبورد جامع') + ' — مدیریت IEAUM'; },[section]);
 
   function navigate(next:Section, params:Record<string,string> = {}) {
+    if (!can(next)) return;
     history.pushState(null,'',path(next,params));
     setLocationView(locationState());
     setOpen(false);
@@ -104,7 +114,7 @@ function ControlCenter() {
     <input type="search" aria-label="جست‌وجو در منو" placeholder="جست‌وجو در بخش‌ها" value={search} onChange={event=>setSearch(event.target.value)}/>
     <nav className="cc-menu-nav" aria-label="ناوبری داشبورد">
       {navigation.map(group => {
-        const routes = group.routes.filter(([id,title]) => !search.trim() || title.includes(search.trim()) || id.includes(search.trim().toLowerCase()));
+        const routes = group.routes.filter(([id,title]) => can(id) && (!search.trim() || title.includes(search.trim()) || id.includes(search.trim().toLowerCase())));
         if (!routes.length) return null;
         const expanded = !collapsed[group.label] || Boolean(search.trim());
         return <div className="cc-menu-group" key={group.label}>
@@ -114,9 +124,11 @@ function ControlCenter() {
         </div>;
       })}
     </nav>
-    <a className="cc-legacy-link" href="/management/">مدیریت فعلی IEAUM ↗</a>
+    {(owner||grants.some(id=>id.startsWith("legacy.")))&&<a className="cc-legacy-link" href="/management/">مدیریت فعلی IEAUM ↗</a>}
   </div>;
 
+  if (!owner && (!canOpenDashboard(grants)||!section)) return <main className="cc-gate cc-card"><h1>داشبورد جامع مدیریت</h1><p>برای این بخش مجوز ندارید.</p><a href="/panel/">بازگشت به نمایه</a></main>;
+  if (!section) return null;
   return <div className="cc-layout">
     {open && <Overlay drawer title={<><b dir="ltr">IEAUM</b> <span>مرکز مدیریت جامع</span><small>مهندسی صنایع دانشگاه آزاد مشهد</small></>}
       label="منوی مدیریت" onClose={()=>setOpen(false)}>{side}</Overlay>}
@@ -127,10 +139,10 @@ function ControlCenter() {
           <span>{navigation.find(group=>group.routes.some(([id])=>id===section))?.label}</span>
           <span aria-hidden="true">‹</span><strong>{titles.get(section)}</strong>
         </div>
-        <a className="cc-link" href={path('services')} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate('services');}}}>فهرست سرویس‌ها</a>
+        {can('services')&&<a className="cc-link" href={path('services')} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate('services');}}}>فهرست سرویس‌ها</a>}
       </div>
       <h1>{titles.get(section)}</h1>
-      <DashboardPage key={section + ':' + query.toString()} section={section} query={query} navigate={navigate} exports={exports}/>
+      {section==='admins'?<AdminsPage/>:<DashboardPage key={section + ':' + query.toString()} section={section} query={query} navigate={navigate} exports={exports} rights={rights}/>}
     </main>
   </div>;
 }
