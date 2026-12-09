@@ -1,5 +1,5 @@
 import {useEffect, useState, type FormEvent} from 'react';
-import {reportServiceAccess} from '../portal/service-access';
+import {reportServiceAccess, trackServiceTime} from '../portal/service-access';
 import {createRoot} from 'react-dom/client';
 import {redeemSiteTicket, takeSiteTicket} from '../portal/client/utils/site-session';
 import {normalizeTopic, talentChatPrefix, talentLoginPath, talentTitle, talentTopics, topicGroups, type Topic, type TopicKind} from '../portal/talent/catalog';
@@ -187,6 +187,8 @@ function App() {
     } finally {setBusy(false);}
   }
   useEffect(()=>{void load(true);},[]);
+  const hasAccess = Boolean(data) && http !== 401 && http !== 403;
+  useEffect(() => { if (hasAccess) return trackServiceTime('talent'); }, [hasAccess]);
 
   async function change(action:string,input:object,notice:string) {
     if (busy) return;

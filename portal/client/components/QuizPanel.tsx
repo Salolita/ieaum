@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { portal as accountRequest } from '../utils/portal';
+import { trackServiceTime } from '../../service-access';
 import { onPageHidden } from '../utils/page-presence';
 import { formatQuizTime, quizDate } from '../utils/quiz-time';
 import {QuizStudentPicker, quizButton as button, quizInput as input, studentNames, type QuizStudent as Student} from './QuizStudentPicker';
@@ -52,6 +53,8 @@ export function QuizPanel({ role, management = false, request = accountRequest }
 
   const [quizOffset, setQuizOffset] = useState(0);
   const [moreQuizzes, setMoreQuizzes] = useState(false);
+
+  useEffect(() => { if (!management) return trackServiceTime('quizzes'); }, [management]);
 
   async function load(offset = quizOffset): Promise<void> {
     const data = await portal<{ quizzes: Quiz[]; results: { quiz_id: string; score: number }[]; courseName?: string; serverNow?: number; more?: boolean }>(

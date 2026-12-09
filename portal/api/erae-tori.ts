@@ -37,7 +37,7 @@ async function roster(room: Room) {
   const players = new Map(Object.entries(room.body.players).map(([key, player]) => [player.studentKey ?? key, {
     id: digest(key), name: player.name, answered: Object.keys(player.answers).length,
   }]));
-  const people = new Map<string, Attendee>();
+  const people = new Map<string, Attendee & { studentNumber: string | null }>();
   const cutoff = Date.now() - 20_000;
   const activeRun = inProgress(room) && !room.moderation_disabled;
   for (let offset = 0; ; offset += 500) {
@@ -67,7 +67,8 @@ async function roster(room: Room) {
   }
   return { runId: run, participants: [...people.values()].sort((a,b) => a.studentNumber && b.studentNumber
     ? a.studentNumber.length - b.studentNumber.length || a.studentNumber.localeCompare(b.studentNumber)
-    : a.studentNumber ? -1 : b.studentNumber ? 1 : a.name.localeCompare(b.name, 'fa')) };
+    : a.studentNumber ? -1 : b.studentNumber ? 1 : a.name.localeCompare(b.name, 'fa'))
+    .map(({ id, name, seconds, active, answered }) => ({ id, name, seconds, active, answered })) };
 }
 
 function view(room: Room, player?: Player, admin = false) {

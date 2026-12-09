@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ControlRow } from '../../portal/control-center';
-import { attendanceDuration, attendanceStatus, type Attendee } from '../../portal/client/utils/erae-attendance';
+import { attendanceAccountStatus, attendanceDuration, attendanceStatus, type ManagedAttendee } from '../../portal/client/utils/erae-attendance';
 import { api, downloadCsv, errorMessage } from './api';
 import { ActionBox, LoadState, Notice, PagedTable, Rows, rangeOptions, useData, type Filter } from './widgets';
 
@@ -74,7 +74,7 @@ export function PresentationsPage({initialId}: {initialId?:string}) {
       {selected.command==='disable'&&<p>دسترسی شرکت‌کنندگان این ارائه غیرفعال می‌شود.</p>}
     </ActionBox>}
     {roster&&<Participants key={roster.id} {...roster} close={()=>setRoster(undefined)}/>}
-    <PagedTable action="presentations" columns={['عنوان','سازنده','انتشار','دسترسی','تعداد اسلاید','انقضا']} revision={revision}
+    <PagedTable tableClass="cc-presentation-table" action="presentations" columns={['عنوان','سازنده','انتشار','دسترسی','تعداد اسلاید','انقضا']} revision={revision}
       filters={[{key:'search',label:'عنوان ارائه'},{key:'published',label:'انتشار',options:[['true','منتشرشده'],['false','پیش‌نویس']]},
         {key:'moderation_disabled',label:'دسترسی',options:[['false','فعال'],['true','غیرفعال']]}]}
       actions={row=>row.actions?.map(command=><button className="cc-button" key={command} onClick={()=>{
@@ -86,10 +86,10 @@ export function PresentationsPage({initialId}: {initialId?:string}) {
 
 function Participants({id,title,close,canRemove}: {id:string;title:string;close:()=>void;canRemove:boolean}) {
   const [revision,setRevision] = useState(0);
-  const [target,setTarget] = useState<Attendee>();
+  const [target,setTarget] = useState<ManagedAttendee>();
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
-  const result = useData<{runId:string;participants:Attendee[]}>({action:'presentation:participants',id},revision);
+  const result = useData<{runId:string;participants:ManagedAttendee[]}>({action:'presentation:participants',id},revision);
   return <div className="cc-card cc-stack">
     <h2>شرکت‌کنندگان · {title}</h2>
     <div className="cc-actions">
@@ -106,8 +106,8 @@ function Participants({id,title,close,canRemove}: {id:string;title:string;close:
       await api({action:'presentation:remove',id,participantId:target.id,runId:result.value!.runId});
       setTarget(undefined);setRevision(value=>value+1);
     }}/>}
-    {result.value?<Rows columns={['نام','شمارهٔ دانشجویی','مدت حضور','حضور فعال']}
-      rows={result.value.participants.map((p,index)=>({id:p.id??'past-'+index,cells:[p.name,p.studentNumber,attendanceDuration(p.seconds),attendanceStatus(p.active)]}))}
+    {result.value?<Rows tableClass="cc-attendance-table" columns={['نام','شمارهٔ دانشجویی','حساب در پلتفرم','مدت حضور','حضور فعال']}
+      rows={result.value.participants.map((p,index)=>({id:p.id??'past-'+index,cells:[p.name,p.studentNumber,p.accountStatus ? attendanceAccountStatus(p.accountStatus) : 'در دسترس نیست',attendanceDuration(p.seconds),attendanceStatus(p.active)]}))}
       actions={canRemove?row=>{
         const person = result.value?.participants.find(item=>item.id===row.id);
         return person&&<button className="cc-button" onClick={()=>setTarget(person)}>حذف از این اجرا</button>;

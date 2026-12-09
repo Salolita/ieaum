@@ -90,6 +90,7 @@ body:has(.cc-dialog[open]) { overflow:hidden; }
 .cc-usage { display:grid; gap:.8rem; list-style:none; padding:0; }
 .cc-usage li { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:.35rem .7rem; border-block-end:1px solid var(--cc-line); padding-block-end:.65rem; }
 .cc-usage li:last-child { border:0; padding-block-end:0; }
+.cc-usage li small { grid-column:1 / -1; }
 .cc-usage meter { grid-column:1 / -1; width:100%; height:.85rem; }
 .cc-usage meter::-webkit-meter-bar { background:#110e19; border:1px solid var(--cc-line); }
 .cc-usage meter::-webkit-meter-optimum-value { background:var(--cc-accent); }
@@ -104,6 +105,13 @@ body:has(.cc-dialog[open]) { overflow:hidden; }
 .cc table { width: 100%; border-collapse: collapse; }
 .cc th, .cc td { padding: .6rem .7rem; text-align: start; vertical-align: top; border-block-end: 1px solid var(--cc-line); }
 .cc th { background: #2a2038; white-space: nowrap; }
+.cc-table-wrap:has(.cc-presentation-table, .cc-attendance-table) { min-width: 0; max-width: 100%; }
+.cc .cc-presentation-table td, .cc .cc-attendance-table td { white-space: normal; overflow-wrap: normal; }
+.cc-presentation-table td:first-child { min-width: 13rem; }
+.cc-presentation-table td:nth-child(2), .cc-attendance-table td:first-child { min-width: 10rem; }
+.cc-presentation-table td:nth-child(n+3), .cc-attendance-table td:nth-child(n+2) { white-space: nowrap; }
+.cc-presentation-table td:last-child .cc-actions, .cc-attendance-table td:last-child .cc-actions { flex-wrap: nowrap; }
+.cc-presentation-table .cc-button, .cc-attendance-table .cc-button { white-space: nowrap; }
 .cc td { overflow-wrap: anywhere; min-width: 5rem; white-space: pre-wrap; }
 .cc-text-preview { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; width:min(46vw, 19rem); min-width:8rem; overflow:hidden; white-space:pre-wrap; }
 .cc-more { margin-block-start:.35rem; }

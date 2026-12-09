@@ -1,6 +1,6 @@
 import '../andaz/style.css';
 import './style.css';
-import { reportServiceAccess } from '../portal/service-access';
+import { reportServiceAccess, trackServiceTime } from '../portal/service-access';
 
 const status = document.querySelector<HTMLElement>('#notes-status')!;
 const login = document.querySelector<HTMLAnchorElement>('#notes-login')!;
@@ -27,6 +27,7 @@ async function load() {
     group.hidden = false;
     status.textContent = 'جزوه‌ها و منابع درسی در گروه تلگرام در دسترس هستند.';
     reportServiceAccess('notes');
+    trackServiceTime('notes');
   } catch {
     status.textContent = 'دریافت لینک جزوه‌خونه انجام نشد.';
     retry.hidden = false;

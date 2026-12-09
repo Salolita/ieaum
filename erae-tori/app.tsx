@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { prepareCover, prepareSlides } from './documents';
 import { onPageHidden } from '../portal/client/utils/page-presence';
 import { csvText } from '../portal/client/utils/csv';
+import { trackServiceTime } from '../portal/service-access';
 import { attendanceDuration, attendanceStatus, downloadAttendance, type Attendee } from '../portal/client/utils/erae-attendance';
 import { readQuestions, type Question, type Step } from '../portal/client/utils/erae-model';
 import './presentation.css';
@@ -350,11 +351,31 @@ function Slide({ page, access }: { page: number; access: Access }) {
   const [error, setError] = useState('');
   const zoomDialog = useRef<HTMLDialogElement>(null);
   const zoomSurface = useRef<HTMLDivElement>(null);
+  const zoomViewport = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  const zoomCenter = useRef({ x: .5, y: .5 });
+
+  function changeScale(next: number) {
+    const viewport = zoomViewport.current;
+    if (!viewport) return;
+    zoomCenter.current = {
+      x: (viewport.scrollLeft + viewport.clientWidth / 2) / viewport.scrollWidth,
+      y: (viewport.scrollTop + viewport.clientHeight / 2) / viewport.scrollHeight,
+    };
+    setScale(next);
+  }
+  useLayoutEffect(() => {
+    const viewport = zoomViewport.current;
+    if (viewport) viewport.scrollTo(
+      viewport.scrollWidth * zoomCenter.current.x - viewport.clientWidth / 2,
+      viewport.scrollHeight * zoomCenter.current.y - viewport.clientHeight / 2,
+    );
+  }, [scale]);
   const { id, s, key } = access;
   useEffect(() => {
     const controller = new AbortController();
     let url = '';
-    setSrc(''); setError('');
+    setScale(1); setSrc(''); setError('');
     api<Blob>('image', { id, s, key }, undefined, page, controller.signal).then((blob) => {
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob); setSrc(url);
@@ -392,11 +413,22 @@ function Slide({ page, access }: { page: number; access: Access }) {
       {slide}
     </figure>
     <dialog className="slide-zoom-dialog" ref={zoomDialog} aria-label="نمای تمام‌صفحهٔ اسلاید" onClose={() => {
+      setScale(1);
       if (document.fullscreenElement && document.fullscreenElement === zoomSurface.current) void document.exitFullscreen().catch(() => {});
     }}>
       <div className="slide-zoom-surface" ref={zoomSurface}>
-        <button type="button" className="secondary" onClick={() => zoomDialog.current?.close()}>خروج از تمام‌صفحه</button>
-        <div className="slide-zoom-image">{slide}</div>
+        <div className="slide-zoom-tools" aria-label="کنترل بزرگ‌نمایی">
+          <button type="button" className="secondary" aria-label="بزرگ‌نمایی" disabled={!src || scale >= 3}
+            onClick={() => changeScale(scale + .25)}>+</button>
+          <button type="button" className="secondary" aria-label="کوچک‌نمایی" disabled={!src || scale <= 1}
+            onClick={() => changeScale(scale - .25)}>−</button>
+          <button type="button" className="secondary" aria-label="بازنشانی بزرگ‌نمایی" disabled={scale === 1}
+            onClick={() => changeScale(1)}>{fa.format(scale * 100)}٪</button>
+          <button type="button" className="secondary" onClick={() => zoomDialog.current?.close()}>خروج از تمام‌صفحه</button>
+        </div>
+        <div className="slide-zoom-viewport" ref={zoomViewport} tabIndex={0} role="region" aria-label="اسلاید قابل پیمایش">
+          <div className="slide-zoom-image" style={{ width: `${scale * 100}%`, height: `${scale * 100}%` }}>{slide}</div>
+        </div>
       </div>
     </dialog>
   </>;
@@ -453,9 +485,9 @@ function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }
     </div>
     {error && <p role="alert">{error}</p>}
     {rows?.length ? <div style={{ overflowX: 'auto' }}><table>
-      <thead><tr><th>شمارهٔ دانشجویی</th><th>نام</th><th>مدت حضور</th><th>وضعیت</th></tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={row.studentNumber ?? row.id ?? index}>
-        <td><bdi>{row.studentNumber ?? 'ثبت نشده'}</bdi></td><td>{row.name}</td>
+      <thead><tr><th>نام</th><th>مدت حضور</th><th>وضعیت</th></tr></thead>
+      <tbody>{rows.map((row, index) => <tr key={row.id ?? index}>
+        <td>{row.name}</td>
         <td>{attendanceDuration(row.seconds)}</td><td>{attendanceStatus(row.active)}</td>
       </tr>)}</tbody>
     </table></div> : rows && <p>هنوز شرکت‌کننده‌ای ثبت نشده است.</p>}
@@ -478,6 +510,8 @@ function Session() {
   const [edit, setEdit] = useState<{ first: number; questions: Question[] }>();
   const [resetRun, setResetRun] = useState<string>();
   const [status, setStatus] = useState('');
+  const trackingPresentation = admin && Boolean(view);
+  useEffect(() => { if (trackingPresentation) return trackServiceTime('presentation'); }, [trackingPresentation]);
   function applyView(next: RoomView) {
     setView((shown) => (shown?.revision ?? -1) > (next.revision ?? -1) ? shown : next);
   }

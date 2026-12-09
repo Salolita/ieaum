@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {observeServiceTime} from '../../portal/client/utils/service-time';
 import {createRoot} from 'react-dom/client';
 import {uniLudoBot, uniLudoLabel, uniLudoTelegramOnly} from '../../portal/uniludo/service';
 import backdrop from './assets/campus.jpg';
@@ -55,6 +56,13 @@ function UniLudo() {
       sdk?.removeEventListener('error', complete);
     };
   }, []);
+  const token = session?.token;
+  useEffect(() => {
+    if (!token) return;
+    return observeServiceTime(baseline => {
+      void gameRequest('service-time', {baseline}, token).catch(() => {});
+    });
+  }, [token]);
   if (session) return <GameHome session={session} onDenied={message => {setSession(undefined); setStatus(message);}} />;
   return <main className="game-gate"><section className="game-panel">
     <img width={42} height={42} src="/ieaum-shell-mark.png" alt="IEAUM" />

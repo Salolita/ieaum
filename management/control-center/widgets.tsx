@@ -65,10 +65,10 @@ export function LongText({title,text}: {title:string;text:string}) {
   </>;
 }
 
-export function Rows({columns,rows,actions}: {columns:readonly string[];rows:ControlRow[];actions?:(row:ControlRow)=>ReactNode}) {
+export function Rows({columns,rows,actions,tableClass}: {tableClass?:string;columns:readonly string[];rows:ControlRow[];actions?:(row:ControlRow)=>ReactNode}) {
   if (!rows.length) return <div className="cc-card cc-state" role="status">رکوردی برای نمایش پیدا نشد.</div>;
   return <div className="cc-card cc-table-wrap" tabIndex={0} role="region" aria-label="جدول نتایج">
-    <table><thead><tr>{columns.map(column=><th key={column} scope="col">{column}</th>)}{actions&&<th scope="col">عملیات</th>}</tr></thead>
+    <table className={tableClass}><thead><tr>{columns.map(column=><th key={column} scope="col">{column}</th>)}{actions&&<th scope="col">عملیات</th>}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}>{row.cells.map((cell,index)=><td key={index}>{typeof cell==='string'
         ?<LongText title={columns[index]??'جزئیات'} text={cell}/>:<bdi>{displayCell(cell)}</bdi>}</td>)}
         {actions&&<td><div className="cc-actions">{actions(row)}</div></td>}</tr>)}</tbody></table>
@@ -76,8 +76,8 @@ export function Rows({columns,rows,actions}: {columns:readonly string[];rows:Con
 }
 
 export type Filter = {key:string;label:string;options?:readonly (readonly [string,string])[];type?:'search'|'date'};
-export function PagedTable({action,columns,filters=[],initial={},fixed={},revision=0,actions}: {
-  action:string;columns:readonly string[];filters?:Filter[];initial?:Record<string,string>;fixed?:Record<string,unknown>;revision?:number;
+export function PagedTable({action,columns,filters=[],initial={},fixed={},revision=0,actions,tableClass}: {
+  tableClass?:string;action:string;columns:readonly string[];filters?:Filter[];initial?:Record<string,string>;fixed?:Record<string,unknown>;revision?:number;
   actions?:(row:ControlRow)=>ReactNode;
 }) {
   const [form,setForm] = useState(initial);
@@ -92,7 +92,7 @@ export function PagedTable({action,columns,filters=[],initial={},fixed={},revisi
         :<input type={filter.type??'search'} value={form[filter.key]??''} maxLength={100} onChange={event=>setForm({...form,[filter.key]:event.target.value})}/>}</label>)}
       <button className="cc-button" type="submit">اعمال فیلتر</button>
     </form>}
-    {request.value ? <Rows columns={columns} rows={request.value.rows} actions={actions}/> : <LoadState error={request.error} retry={request.retry}/>}
+    {request.value ? <Rows columns={columns} rows={request.value.rows} actions={actions} tableClass={tableClass}/> : <LoadState error={request.error} retry={request.retry}/>}
     <div className="cc-actions">
       <button className="cc-button" disabled={page<=1} onClick={()=>setPage(value=>value-1)}>صفحهٔ قبل</button>
       <span>صفحهٔ {numbers.format(page)}</span>

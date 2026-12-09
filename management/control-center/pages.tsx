@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ControlActivity, ControlMetric, ControlRange, ControlUsage } from '../../portal/control-center';
+import type { ControlActivity, ControlMetric, ControlRange, ControlUsageTime } from '../../portal/control-center';
 import { QuizPanel } from '../../portal/client/components/QuizPanel';
 import { api, errorMessage } from './api';
 import { ContentPage } from './content';
@@ -22,23 +22,47 @@ function RangePicker({range,onChange,onRefresh}: {range:ControlRange;onChange:(v
 }
 
 function Usage() {
-  const [range,setRange]=useState<ControlRange>('7d');
-  const result=useData<ControlUsage>({action:'usage',range});
-  const data=result.value;
-  const percent=new Intl.NumberFormat('fa-IR',{style:'percent',maximumFractionDigits:1});
+  const [range,setRange] = useState<ControlRange | 'all'>('all');
+  const result = useData<ControlUsageTime>({action:'usage:time',range});
+  const data = result.value;
+  const total = data?.services.reduce((sum,row) => sum + row.webSeconds + row.botSeconds + row.estimatedSeconds, 0) ?? 0;
+  const percent = new Intl.NumberFormat('fa-IR',{style:'percent',maximumFractionDigits:1});
+  const duration = (seconds:number) => {
+    const hours = Math.floor(seconds/3600);
+    const minutes = Math.floor(seconds/60)%60;
+    const remainder = seconds%60;
+    return [
+      hours && `${numbers.format(hours)} ساعت`,
+      minutes && `${numbers.format(minutes)} دقیقه`,
+      (remainder || !seconds) && `${numbers.format(remainder)} ثانیه`,
+    ].filter(Boolean).join(' و ');
+  };
   return <div className="cc-stack">
-    <p>درصد استفاده از هر سرویس بر اساس تعداد دانشجویان فعال حساب می‌شود. در هر بازه هر دانشجو برای هر سرویس یک‌بار شمرده می‌شود.</p>
-    <p>ورودهای ثبت‌شده پس از فعال‌سازی این گزارش محاسبه می‌شوند. ورود مهمان و فعالیت خارج از پلتفرم در این آمار ثبت نمی‌شود.</p>
-    <RangePicker range={range} onChange={setRange} onRefresh={result.retry}/>
-    {data ? <section className="cc-card cc-stack" aria-label="نرخ استفاده از خدمات دانشجویی">
-      <p>تعداد کل دانشجویان فعال: <strong>{numbers.format(data.eligible)}</strong></p>
-      <ul className="cc-usage">{data.services.map(({service,label,users})=>{
-        const ratio=data.eligible ? users/data.eligible : 0;
+    <p>سهم هر سرویس از مجموع زمان ثبت‌شده و برآوردشدهٔ استفاده از سرویس‌ها در سایت و ربات محاسبه می‌شود.</p>
+    <div className="cc-range">
+      <div className="cc-range-options" role="group" aria-label="بازهٔ گزارش به وقت تهران">
+        {([['all','همهٔ سوابق موجود'],...rangeOptions] as const).map(([value,label]) =>
+          <button type="button" className="cc-button" aria-pressed={range===value} key={value} onClick={()=>setRange(value)}>{label}</button>)}
+      </div>
+      <button type="button" className="cc-button" onClick={result.retry}>↻ تازه‌سازی</button>
+    </div>
+    {data ? <section className="cc-card cc-stack" aria-label="نرخ استفاده از سرویس‌ها">
+      <p>مجموع زمان مبنای گزارش <strong>{duration(total)}</strong></p>
+      <ul className="cc-usage">{data.services.map(({service,label,users,webSeconds,botSeconds,estimatedSeconds,attendances})=>{
+        const ratio = total ? (webSeconds + botSeconds + estimatedSeconds)/total : 0;
         return <li key={service}><strong>{label}</strong>
-          <span>{numbers.format(users)} نفر · {data.eligible ? percent.format(ratio) : '—'}</span>
+          <span>{numbers.format(users)} حساب · {total ? percent.format(ratio) : '—'}</span>
           <meter aria-label={label} min={0} max={1} value={ratio}/>
+          <small>سایت و مینی‌اپ {duration(webSeconds)} · فاصلهٔ تعامل‌های ربات {duration(botSeconds)} · برآورد فعالیت {duration(estimatedSeconds)}
+            {service==='presentation' && ` · ${numbers.format(attendances)} حضور ثبت‌شده`}</small>
         </li>;
       })}</ul>
+      <details>
+        <summary>روش محاسبه و پوشش داده‌ها</summary>
+        <p>زمان سایت از نمونه‌های صفحهٔ فعال و زمان ربات از فاصلهٔ تعامل‌های نزدیک به هم به دست می‌آید. مدت حضور ارائه در داده‌های فعلی به تاریخ آخرین ثبت حضور تعلق دارد.</p>
+        <p>برای هر ارائهٔ ساخته‌شده ۵ دقیقه و برای هر حضور بدون زمان ثبت‌شده و سایر رویدادهای موجود ۱ دقیقه در نظر گرفته می‌شود. سوابق بدون تاریخ انداز برانداز در بازهٔ همهٔ سوابق محاسبه می‌شوند.</p>
+        <p>بازدیدهای قدیمی بدون سابقه، داده‌های پاک‌شده و زمان حضور در گروه خارجی تلگرام قابل بازیابی نیستند. حاضران مهمان ارائه در تعداد حساب‌ها شمرده نمی‌شوند.</p>
+      </details>
     </section>:<LoadState error={result.error} retry={result.retry}/>}
   </div>;
 }
