@@ -116,7 +116,8 @@ async function wordSlides(data: Uint8Array) {
 }
 
 export async function prepareSlides(file: File, progress: (text: string) => void) {
-  if (!file.size || file.size > maxDocument) throw new Error('حجم فایل ارائه باید کمتر از ۲۵ مگابایت باشد.');
+  if (!file.size) throw new Error('فایل ارائه خالی است.');
+  if (file.size > maxDocument) throw new Error('حجم فایل ارائه بیشتر از ۲۵ مگابایت است.');
   const data = new Uint8Array(await file.arrayBuffer());
   if (/\.pdf$/i.test(file.name)) return pdfSlides(data, progress);
   if (/\.docx$/i.test(file.name)) return wordSlides(data);
@@ -139,7 +140,9 @@ export async function prepareSlides(file: File, progress: (text: string) => void
 
 export async function prepareCover(file: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 8_000_000) throw new Error('جلد باید JPG، PNG یا WebP و کمتر از ۸ مگابایت باشد.');
-  const source = await createImageBitmap(file);
+  const source = await createImageBitmap(file).catch(() => {
+    throw new Error('تصویر ابتدایی خوانده نشد. یک تصویر سالم انتخاب کنید.');
+  });
   try {
     const scale = Math.min(1, 1500 / Math.max(source.width, source.height));
     const element = canvas(scale * source.width, scale * source.height);

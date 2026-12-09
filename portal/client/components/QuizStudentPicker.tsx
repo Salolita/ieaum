@@ -6,8 +6,8 @@ export const quizInput = 'w-full rounded-lg border border-slate-300 px-3 py-2';
 export const quizButton = 'rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sky-950 disabled:opacity-50';
 export const studentNames = (value: string) => value.split(/[\s,،]+/).filter(Boolean);
 
-export function QuizStudentPicker({selected, onChange, management, request = portal}: {
-  selected: string[]; onChange: (names: string[]) => void; management: boolean; request?: typeof portal;
+export function QuizStudentPicker({selected, onChange, management, label = 'دانشجویان مجاز', request = portal}: {
+  selected: string[]; onChange: (names: string[]) => void; management: boolean; label?: string; request?: typeof portal;
 }) {
   const [search, setSearch] = useState('');
   const [applied, setApplied] = useState('');
@@ -26,7 +26,7 @@ export function QuizStudentPicker({selected, onChange, management, request = por
   }
   useEffect(() => { void load(0, ''); }, []);
   return <fieldset className="quiz-picker rounded-lg border border-slate-200 p-3">
-    <legend>دانشجویان مجاز ({selected.length.toLocaleString('fa-IR')})</legend>
+    <legend>{label} ({selected.length.toLocaleString('fa-IR')})</legend>
     <div className="quiz-picker-search">
       <label className="quiz-field">جست‌وجوی نام، نام کاربری یا شمارهٔ دانشجویی<input className={quizInput} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); if (!busy) void load(0, search);}}}/></label>

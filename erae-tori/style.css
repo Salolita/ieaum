@@ -3,6 +3,16 @@
 .copy-line input { min-width: 0; }
 .caption { white-space: pre-wrap; overflow-wrap: anywhere; }
 .controls { margin-top: 1rem; }
+.presentation-error-box {
+  padding: .8rem 1rem;
+  border: 1px solid var(--brick);
+  border-radius: 9px;
+  color: var(--brick);
+  background: var(--bg);
+}
+.presentation-error-box p { margin: 0; }
+.presentation-error-box p + p { margin-block-start: .45rem; }
+#root label > .hint { display: block; font-size: .9rem; }
 #root figure img { aspect-ratio: auto; max-height: 76vh; object-fit: contain; }
 .slide-preview { display: grid; gap: .65rem; justify-items: start; }
 .slide-zoom-dialog {

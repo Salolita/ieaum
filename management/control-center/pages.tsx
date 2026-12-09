@@ -152,9 +152,12 @@ function ServiceProbe({service}: {service:string}) {
     <h2>وضعیت دسترسی</h2>
     {state ? <>
       <dl className="cc-details"><div><dt>رابط</dt><dd>{signalLabel[state.ui]}</dd></div>
-        <div><dt>بک‌اند</dt><dd>{signalLabel[state.backend]}</dd></div>
+        <div><dt>بک‌اند</dt><dd>{service==='live-code' ? signalLabel[state.backend] : 'بررسی نمی‌شود'}</dd></div>
         {service==='live-code'&&<div><dt>موتور اجرا</dt><dd>{state.engine===null?'نامعلوم':state.engine?'آماده':'آماده نیست'}</dd></div>}
         <div><dt>زمان بررسی</dt><dd>{times.format(new Date(state.checkedAt))}{fresh?'':' · نتیجهٔ قدیمی'}</dd></div></dl>
+      {state.backend==='unknown'&&<small>{service==='live-code'
+        ? 'در این بررسی، وضعیت بک‌اند از مسیر سلامت سرویس مشخص نشد.'
+        : 'این بررسی دسترسی به صفحهٔ سرویس را می‌سنجد. بک‌اند مسیر سلامت جداگانه‌ای در داشبورد ندارد.'}</small>}
     </>:<p>هنوز در این نشست بررسی نشده است.</p>}
     {error&&<p role="alert" className="cc-error">{error}</p>}
     <button className="cc-button" disabled={busy} onClick={async()=>{
@@ -227,7 +230,7 @@ export function DashboardPage({section,query,navigate,exports}: {section:Section
     case 'live-code':return <div className="cc-stack"><ServiceProbe service="live-code"/>
       <div className="cc-card cc-stack"><p>تاریخچهٔ اجرای کد و وضعیت نشست در این داشبورد ثبت نمی‌شود.</p>
         <a className="cc-button" href="https://livecode.ieaum.ir/" target="_blank" rel="noopener noreferrer">باز کردن Live Code ↗</a></div></div>;
-    case 'quizzes':return <div className="cc-card account-ui"><QuizPanel role="teacher" management request={api}/></div>;
+    case 'quizzes':return <div className="cc-card account-ui"><QuizPanel role="teacher" management showSamples request={api}/></div>;
     case 'departures':return <div className="cc-stack"><p>این گزارش خروج‌های موقت ثبت‌شده در حالت گزارش سایت را نشان می‌دهد.</p>
       <PagedTable action="departures" columns={['نام','سرویس','جلسه','زمان تهران']} initial={{day:query.get('day')??today()}}
         filters={[{key:'day',label:'روز گزارش به‌وقت تهران',type:'date'},
@@ -247,7 +250,7 @@ export function DashboardPage({section,query,navigate,exports}: {section:Section
           :<p>هنوز فایلی در این نشست آماده نشده است.</p>}</div>
     </div>;
     case 'health':return <div className="cc-stack">
-      <p>وضعیت رابط و بک‌اند جداگانه بررسی می‌شوند. سرویس بدون سیگنال قابل مشاهده به‌صورت نامعلوم گزارش می‌شود.</p>
+      <p>دسترسی به صفحهٔ سرویس بررسی می‌شود. در اجرای زنده کد، وضعیت بک‌اند و موتور اجرا هم جداگانه نشان داده می‌شود.</p>
       {([['site','سایت IEAUM'],['numeralab','نامرالب'],['live-code','اجرای زنده کد'],['brand','Brand Hub']] as const).map(([id,title])=>
         <section key={id} className="cc-stack"><h2>{title}</h2><ServiceProbe service={id}/></section>)}
       <div className="cc-card"><h2>ربات و پردازشگرهای زمان‌بندی</h2><p>سیگنال مستقل سلامت پردازشگرها در این داشبورد ثبت نشده است.</p>

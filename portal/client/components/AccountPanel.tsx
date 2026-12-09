@@ -11,7 +11,7 @@ export interface Account {
   telegramConnected: boolean;
 }
 
-export function AccountPanel({ account, onLogout, managingQuizzes = false }: { account: Account; onLogout: () => void; managingQuizzes?: boolean }) {
+export function AccountPanel({ account, onLogout, managingQuizzes = false, showQuizSamples = false }: { account: Account; onLogout: () => void; managingQuizzes?: boolean; showQuizSamples?: boolean }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const isStudent = account.role === 'student' && !managingQuizzes;
@@ -43,6 +43,6 @@ export function AccountPanel({ account, onLogout, managingQuizzes = false }: { a
       </p>
       {managingQuizzes && <a className="underline" href="/panel/">بازگشت به نمایهٔ من</a>}
     </div>
-    <QuizPanel role={managingQuizzes ? 'teacher' : account.role} management={managingQuizzes} />
+    <QuizPanel role={managingQuizzes ? 'teacher' : account.role} management={managingQuizzes} showSamples={showQuizSamples} />
   </section>;
 }

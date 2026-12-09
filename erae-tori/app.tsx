@@ -253,6 +253,10 @@ function Builder() {
   const [login, setLogin] = useState(false);
   const [slides, setSlides] = useState<Blob[]>([]);
   const [cover, setCover] = useState<Blob>();
+  const [coverError, setCoverError] = useState('');
+  const coverInput = useRef<HTMLInputElement>(null);
+  const [deckError, setDeckError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [questions, setQuestions] = useState<Question[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -261,7 +265,7 @@ function Builder() {
   const [created, setCreated] = useState<{ id: string; code: string; joinCode: string }>();
   const load = () => ownedRooms().then(({ rooms, autoDelete }) => { setRooms(rooms); setAutoDelete(Boolean(autoDelete)); }).catch((error) => {
     if (error instanceof ApiError && error.status === 401) setLogin(true);
-    else setError(message(error));
+    else setLoadError(message(error));
   });
   useEffect(() => { void load(); }, []);
   useEffect(() => { if (rooms) announceWebsiteEntry(); }, [Boolean(rooms)]);
@@ -271,27 +275,44 @@ function Builder() {
     return selected ? <ManageRoom room={selected} autoDelete={autoDelete} onSaved={load} onDeleted={() => location.replace('/erae-tori/')} />
       : <section className="narrow"><h1 className="service-page-title">ارائه در دسترس نیست</h1><a href="/erae-tori/">ارائه‌های من</a></section>;
   }
+  const atLimit = !draft && (rooms?.length ?? 0) >= 3;
+  const problems = [...new Set([error, deckError, coverError].filter(Boolean))];
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    setError('');
+    if (atLimit || deckError || coverError) return;
     const data = new FormData(event.currentTarget);
-    setBusy(true); setError('');
+    const title = String(data.get('title') ?? '').trim();
+    if (!title || title.length > 120) {
+      setError('عنوان ارائه باید بین ۱ تا ۱۲۰ نویسه داشته باشد.');
+      return;
+    }
+    const [firstSlide] = slides;
+    if (!firstSlide) {
+      setError('فایل ارائه را انتخاب کنید.');
+      return;
+    }
+    setBusy(true); setStatus('');
     try {
       const preparedQuestions = readQuestions(questions, slides.length);
-      if (!cover || !slides.length) throw new Error('فایل ارائه و تصویر جلد را انتخاب کنید.');
-      const room = draft ?? await api<{ id: string; code: string }>('create', {}, { title: data.get('title'), caption: data.get('caption'), pageCount: slides.length, retention: data.get('retention') });
+      const room = draft ?? await api<{ id: string; code: string }>('create', {}, {
+        title, caption: String(data.get('caption') ?? '').trim(), pageCount: slides.length, retention: data.get('retention'),
+      });
       setDraft(room);
       sessionStorage.setItem(roomKey(room.id), room.code);
       const access = { id: room.id, key: room.code };
-      const images = [cover, ...slides];
+      const images = [cover ?? firstSlide, ...slides];
       for (const [page, image] of images.entries()) {
         setStatus(`بارگذاری ${fa.format(page + 1)} از ${fa.format(images.length)}…`);
         await api('upload', access, image, page);
       }
       const published = await api<{ joinCode: string }>('publish', access, { questions: preparedQuestions });
       setCreated({ ...room, ...published });
-      setStatus('');
-    } catch (error) { setError(message(error)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setError(error instanceof TypeError ? 'ارتباط با ارائه‌طوری قطع شد. دوباره تلاش کنید.' : message(error));
+    } finally { setBusy(false); setStatus(''); }
   }
 
   if (created) return <section className="narrow"><h1 className="service-page-title">ارائه آماده‌ست.</h1>
@@ -301,28 +322,33 @@ function Builder() {
     <a className="action" href={ownerUrl(created.id)}>باز کردن کنترل ارائه</a>
   </section>;
   return <section className="narrow"><h1 className="service-page-title">ساخت ارائه</h1>
-    {error && <p role="alert" className="field-error">{error}</p>}
-    {!rooms ? <p role="status">در حال بررسی حساب…</p> : <>
-    {rooms.length >= 3 && !draft ? <p>حداکثر ۳ ارائه می‌توانید داشته باشید. برای ارائهٔ جدید یکی را حذف کنید.</p> : <form onSubmit={submit}>
-      <fieldset disabled={busy}><legend>مشخصات ارائه</legend>
+    {!rooms ? loadError ? <p role="alert" className="presentation-error-box">{loadError}</p>
+      : <p role="status">در حال بررسی حساب…</p> : <>
+    <form noValidate onSubmit={submit} onChange={() => { if (error) setError(''); }}>
+      <fieldset disabled={busy || atLimit}><legend>مشخصات ارائه</legend>
         <label>عنوان<input name="title" maxLength={120} required readOnly={Boolean(draft)} /></label>
-        <label>کپشن<textarea name="caption" maxLength={800} rows={3} readOnly={Boolean(draft)} /></label>
+        <label>کپشن (اختیاری)<textarea name="caption" maxLength={800} rows={3} readOnly={Boolean(draft)} /></label>
         {!draft && autoDelete && <Retention />}
         {autoDelete && <p className="hint">اگر حذف خودکار را انتخاب کنید، حدود سه ساعت پیش از حذف به تلگرام متصل به حساب شما پیام می‌فرستیم. می‌توانید از مدیریت ارائه، زمان حذف را سه روز تمدید کنید.</p>}
-        <label>تصویر ابتدایی<input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(draft)} onChange={async (event) => {
+        <label>تصویر ابتدایی (اختیاری)<span className="hint">اگر تصویری انتخاب نکنید، اسلاید اول به عنوان جلد نمایش داده می‌شود.</span>
+          <input ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(draft)} onChange={async (event) => {
           const file = event.target.files?.[0];
-          setCover(undefined); setError('');
+          setCover(undefined); setCoverError('');
           if (!file) return;
           setBusy(true);
-          try { setCover(await prepareCover(file)); } catch (error) { setError(message(error)); } finally { setBusy(false); }
+          try { setCover(await prepareCover(file)); } catch (error) { setCoverError(message(error)); } finally { setBusy(false); }
         }} /></label>
+        {!draft && (cover || coverError) && <button type="button" className="secondary" onClick={() => {
+          if (coverInput.current) coverInput.current.value = '';
+          setCover(undefined); setCoverError(''); setError('');
+        }}>حذف تصویر انتخاب‌شده</button>}
         <label>فایل ارائه<input type="file" accept=".pdf,.docx,.pptx" disabled={Boolean(draft)} onChange={async (event) => {
           const file = event.target.files?.[0];
-          setSlides([]); setQuestions([]); setError('');
+          setSlides([]); setQuestions([]); setDeckError('');
           if (!file) return;
           setBusy(true);
           try { setSlides(await prepareSlides(file, setStatus)); }
-          catch (error) { setError(message(error)); }
+          catch (error) { setDeckError(message(error)); }
           finally { setBusy(false); setStatus(''); }
         }} /></label>
         <p className="hint">PDF، PPTX و DOCX، حداکثر ۲۵ مگابایت و ۴۰ اسلاید. برای حفظ دقیق صفحه‌آرایی، نمودارها و فونت‌ها، PDF پیشنهاد می‌شود.</p>
@@ -330,15 +356,19 @@ function Builder() {
       </fieldset>
       {slides.length > 0 && <QuizEditor questions={questions} setQuestions={setQuestions} count={slides.length} disabled={busy} />}
       <div className="bar">
-        <button disabled={busy || !slides.length || !cover}>{draft ? 'ادامهٔ بارگذاری و ساخت لینک‌ها' : 'ساخت ارائه و لینک‌ها'}</button>
+        <button type="submit" disabled={busy} aria-describedby={atLimit || problems.length ? 'presentation-create-errors' : undefined}>{draft ? 'ادامهٔ بارگذاری و ساخت لینک‌ها' : 'ساخت ارائه و لینک‌ها'}</button>
         {draft && <button type="button" className="secondary" disabled={busy} onClick={async () => {
           setBusy(true);
-          try { await api('delete-draft', { id: draft.id }, {}); setDraft(undefined); }
+          try { await api('delete-draft', { id: draft.id }, {}); setDraft(undefined); setError(''); }
           catch (error) { setError(message(error)); } finally { setBusy(false); }
         }}>لغو پیش‌نویس</button>}
       </div>
-      <p role="status">{status}</p>
-    </form>}
+      {atLimit || problems.length > 0 ? <div id="presentation-create-errors" role="alert" className="presentation-error-box">
+        {atLimit && <p>حداکثر ۳ ارائه می‌توانید داشته باشید. برای ساخت ارائهٔ جدید یکی را حذف کنید.</p>}
+        {problems.map(problem => <p key={problem}>{problem}</p>)}
+      </div> : null}
+      {status && <p role="status">{status}</p>}
+    </form>
     {rooms.length > 0 && <section><h2>ارائه‌های من</h2><ul>{rooms.map((room) => <li key={room.id}>
       <a href={editUrl(room.id)}>{room.title}{room.published ? '' : ' (پیش‌نویس)'} · مدیریت</a>
     </li>)}</ul></section>}

@@ -17,8 +17,8 @@ interface Result { score: number; submitted_at: string; portal_profiles: { first
 type Group = {id: string; name: string};
 type GroupDraft = {id?: string; name: string; names: string[]};
 
-export function QuizPanel({ role, management = false, request = accountRequest }: {
-  role: 'student' | 'teacher'; management?: boolean; request?: typeof accountRequest;
+export function QuizPanel({ role, management = false, showSamples = false, request = accountRequest }: {
+  role: 'student' | 'teacher'; management?: boolean; showSamples?: boolean; request?: typeof accountRequest;
 }) {
   const portal = <T,>(data: Record<string, unknown>) => request<T>(management ? { ...data, management: true } : data);
   const selectedQuiz = useRef<string | undefined>(undefined);
@@ -226,7 +226,7 @@ export function QuizPanel({ role, management = false, request = accountRequest }
       <summary className="cursor-pointer font-bold">{editing ? 'ویرایش آزمون' : 'ساخت آزمون جدید'}</summary>
       <form className="mt-4 quiz-form" onSubmit={create} key={formVersion}>
         <p className="text-sm text-slate-600">اعلان پس از انتشار آزمون برای دانشجویان منتخب ارسال می‌شود.</p>
-        {!editing && <div className="flex flex-wrap gap-2">
+        {showSamples && !editing && <div className="flex flex-wrap gap-2">
         <button type="button" className={button} onClick={() => {
           setCount(2); setTitle('نمونهٔ دونیم‌سازی'); setSample('bisection'); setFormVersion((version) => version + 1);
         }}>بارگذاری نمونهٔ دونیم‌سازی</button>
@@ -241,7 +241,9 @@ export function QuizPanel({ role, management = false, request = accountRequest }
           <label className="quiz-field">مدت پاسخ‌گویی از شروع (دقیقه، اختیاری)<input type="number" min="1" max="480" className={input} value={duration} onChange={(event) => setDuration(event.target.value)} placeholder="۳۰" /></label>
         </div>
         {!!groups?.length && <div className="quiz-picker-search">
-          <label className="quiz-field">گروه‌های ذخیره‌شده<select className={input} value={groupToApply} onChange={event => setGroupToApply(event.target.value)}>
+          <label className="quiz-field">گروه‌های ذخیره‌شده
+            <span className="text-sm text-slate-600">برای اضافه شدن دانشجویان به آزمون، حتما روی افزودن اعضای گروه کلیک نمایید.</span>
+            <select className={input} value={groupToApply} onChange={event => setGroupToApply(event.target.value)}>
             <option value="">انتخاب گروه</option>
             {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
           </select></label>
@@ -253,7 +255,7 @@ export function QuizPanel({ role, management = false, request = accountRequest }
             setAudience(merged.join(', '));
           })}>افزودن اعضای گروه</button>
         </div>}
-        {editorOpen && <QuizStudentPicker selected={selected} onChange={names => setAudience(names.join(', '))} management={management} request={request}/>}
+        {editorOpen && <QuizStudentPicker label="تعداد دانشجویان" selected={selected} onChange={names => setAudience(names.join(', '))} management={management} request={request}/>}
         {Array.from({ length: count }, (_, index) => <fieldset className="space-y-2 rounded-lg bg-slate-50 p-3" key={index}>
           <legend>مرحلهٔ {index + 1}</legend>
           <label className="quiz-field">متن مرحله<textarea name={`prompt-${index}`} className={input} maxLength={1000} required defaultValue={template[index]?.prompt} /></label>

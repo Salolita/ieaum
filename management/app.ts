@@ -23,6 +23,7 @@ const managementView = (value: string | null | undefined) =>
   value === 'report' || value === 'quizzes' || value === 'andaz' ? value : 'rooms';
 let view = managementView(new URLSearchParams(location.search).get('view'));
 let quizzesMounted = false;
+let showQuizSamples = false;
 let andazMounted = false;
 let page = 1;
 let latest = 0;
@@ -139,7 +140,7 @@ async function load() {
       if (!quizzesMounted) {
         const { mountQuizManagement } = await import('./quizzes');
         if (serial !== latest) return;
-        mountQuizManagement(quizzes);
+        mountQuizManagement(quizzes, showQuizSamples);
         quizzesMounted = true;
       }
       status.textContent = '';
@@ -187,6 +188,7 @@ void request<{ canManage: boolean; canManageQuizzes: boolean }>('&scope=access')
   }
   const andazButton = buttons.find(button => button.dataset.view === 'andaz');
   if (andazButton) andazButton.hidden = !result.canManage;
+  showQuizSamples = result.canManage;
   content.hidden = false;
   void load();
 }).catch(error);
