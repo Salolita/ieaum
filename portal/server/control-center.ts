@@ -1,3 +1,4 @@
+import { quizDraftBodyBytes, quizGenerationBodyBytes } from '../quiz-questions.js';
 import { grantsForSite, manageAdminGrants } from './admin-grants.js';
 import { canOpenDashboard, hasSitePermission, type SitePermission } from '../admin-permissions.js';
 import { controlCenterPresentationRoster } from '../api/erae-tori.js';
@@ -21,7 +22,7 @@ import { addTalentTopic, publishedTalentTopics } from './talent-store.js';
 
 const quizActions = new Set([
   'quiz:list','quiz:create','quiz:update','quiz:publish','quiz:close','quiz:reset','quiz:delete','quiz:delete-draft',
-  'quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:group-save',
+  'quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:group-save','quiz:generate','quiz:grade',
 ]);
 
 const requiredPermissions: Record<string, SitePermission> = {
@@ -43,7 +44,7 @@ function allowedAction(grants:SitePermission[], action:string, body:Record<strin
   if (action==='health') return grants.includes('health') ||
     (body.service==='numeralab' && grants.includes('numeralab')) || (body.service==='live-code' && grants.includes('live-code'));
   if (quizActions.has(action)) {
-    if (action==='quiz:create') return grants.includes('quizzes.create');
+    if (action==='quiz:create' || action==='quiz:generate') return grants.includes('quizzes.create');
     return quizRead.has(action) ? hasSitePermission(grants,'quizzes') : grants.includes('quizzes.edit');
   }
   return Object.hasOwn(requiredPermissions,action) && hasSitePermission(grants,requiredPermissions[action]);
@@ -74,9 +75,19 @@ export async function controlCenter(request: Request): Promise<Response> {
     if (!owner && !grants.length) {
       throw new PortalError(403, 'دسترسی مالک IEAUM لازم است.', undefined, 'control-center-access');
     }
-    const response = request.method === 'GET'
-      ? reply(owner ? { authorized:true } : { authorized:true, owner:false, permissions:grants })
-      : await perform(profile, await readBody(request, 57_000), owner, grants);
+    let response: Response;
+    if (request.method === 'GET') {
+      response = reply(owner ? { authorized:true } : { authorized:true, owner:false, permissions:grants });
+    } else {
+      const larger = new URL(request.url).searchParams.get('quizBody');
+      const input = await readBody(request, larger === 'generate' ? quizGenerationBodyBytes
+        : larger === 'draft' ? quizDraftBodyBytes : 57_000);
+      if (larger && (larger === 'generate' ? input.action !== 'quiz:generate'
+        : larger !== 'draft' || (input.action !== 'quiz:create' && input.action !== 'quiz:update'))) {
+        throw new PortalError(400,'درخواست آزمون معتبر نیست.');
+      }
+      response = await perform(profile, input, owner, grants);
+    }
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     return response;
@@ -90,6 +101,7 @@ export async function controlCenter(request: Request): Promise<Response> {
 
 async function perform(profile: Profile, body: Record<string, unknown>, owner: boolean, grants: SitePermission[]): Promise<Response> {
   const ownerTelegram = managementOwner().telegram;
+  const includeNumbers = owner || profile.role === 'teacher';
   const action = field(body,'action');
   if (['admins:list','admins:search','admins:get','admins:save'].includes(action)) {
     if (!owner) throw new PortalError(403,'تعریف ادمین فقط در اختیار مالک IEAUM است.');
@@ -116,7 +128,7 @@ async function perform(profile: Profile, body: Record<string, unknown>, owner: b
     case 'usage:time': return reply(await data.serviceTimeUsage(body.range));
     case 'jetons:recipients':
       await limit('control-center-jeton-search:'+profile.id,40);
-      return reply(await data.jetonRecipients(body.search));
+      return reply(await data.jetonRecipients(body.search,undefined,includeNumbers));
     case 'jetons:grant':
     case 'jetons:debit':
       if (typeof body.requestId !== 'string' || !uuidPattern.test(body.requestId)) {
@@ -132,8 +144,8 @@ async function perform(profile: Profile, body: Record<string, unknown>, owner: b
     case 'comments': return reply(await data.comments(body));
     case 'comment:reply':
     case 'comment:delete': return moderateComment(profile.id,{ ...body, action: action.slice(8) });
-    case 'accounts': return reply(await data.accountRows(body,false));
-    case 'account-reviews': return reply(await data.accountRows(body,true));
+    case 'accounts': return reply(await data.accountRows(body,false,includeNumbers));
+    case 'account-reviews': return reply(await data.accountRows(body,true,includeNumbers));
     case 'account:enable':
     case 'account:disable': {
       const id = data.requireId(body);
@@ -162,18 +174,20 @@ async function perform(profile: Profile, body: Record<string, unknown>, owner: b
     case 'presentation:remove': {
       await limit('erae-moderate-players:' + profile.id,100);
       const roster = await controlCenterPresentationRoster(data.requireId(body),action==='presentation:remove'?body:undefined);
-      if (action !== 'presentation:attendance') return reply(roster);
+      if (action !== 'presentation:attendance') return reply(includeNumbers ? roster : {
+        ...roster, participants: roster.participants.map(({ studentNumber: _number, ...row }) => row),
+      });
       const rows = roster.participants.map(row => [
-        row.studentNumber??'',row.name,row.seconds??'',attendanceStatus(row.active),attendanceAccountStatus(row.accountStatus),
+        ...(includeNumbers ? [row.studentNumber ?? ''] : []),row.name,row.seconds??'',attendanceStatus(row.active),attendanceAccountStatus(row.accountStatus),
       ]);
-      return new Response(csvText([['شمارهٔ دانشجویی','نام','مدت حضور (ثانیه)','وضعیت','حساب در پلتفرم'],...rows]),{
+      return new Response(csvText([[...(includeNumbers ? ['شمارهٔ دانشجویی'] : []),'نام','مدت حضور (ثانیه)','وضعیت','حساب در پلتفرم'],...rows]),{
         headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="erae-tori-attendance.csv"','Referrer-Policy':'no-referrer'},
       });
     }
     case 'departures': return reply(await data.departures(body));
     case 'andaz:report':
       await limit('site-andaz-report:' + profile.id,100);
-      return andazReport(body,true);
+      return andazReport(body,true,includeNumbers);
     case 'talent': return reply(await data.talent(body));
     case 'talent:topics': return reply({topics:await publishedTalentTopics()});
     case 'talent:topic-add':

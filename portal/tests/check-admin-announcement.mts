@@ -13,6 +13,7 @@ const telegram=[];
 globalThis.fetch=async (url,options)=>{
   const req=new URL(url), data=JSON.parse(options.body??'null');
   if(req.pathname.endsWith('/portal_required_channels'))return Response.json([]);
+  if(req.pathname.endsWith('/portal_bot_cancelled_prompts'))return Response.json([]);
   const filter=req.searchParams;
   if(req.hostname==='api.telegram.org'){
     const method=req.pathname.split('/').at(-1);

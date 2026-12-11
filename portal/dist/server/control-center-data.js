@@ -91,26 +91,28 @@ async function pageRows(table, filters, input, project) {
   const rows = await query(table, { ...filters, limit, offset });
   return { rows: rows.slice(0, size).map(project), more: rows.length > size && page < 1e3 };
 }
-async function jetonRecipients(term, id) {
+async function jetonRecipients(term, id, includeNumbers = true) {
+  const searchable = ["username", "first_name", "last_name", ...includeNumbers ? ["student_number"] : []];
   const rows = await query("portal_profiles", {
-    select: "id,username,first_name,last_name,student_number",
+    select: "id," + searchable.join(","),
     active: "eq.true",
     review_status: "eq.approved",
     order: "last_name.asc,first_name.asc,id.asc",
     limit: id ? "1" : "13",
-    ...id ? { id: "eq." + id } : search({ search: term }, ["username", "first_name", "last_name", "student_number"])
+    ...id ? { id: "eq." + id } : search({ search: term }, searchable)
   });
   return {
-    rows: rows.slice(0, 12).map((row) => ({ id: row.id, name: fullName(row) ?? row.username, username: row.username, studentNumber: row.student_number })),
+    rows: rows.slice(0, 12).map((row) => ({ id: row.id, name: fullName(row) ?? row.username, username: row.username, studentNumber: includeNumbers ? row.student_number : null })),
     more: rows.length > 12
   };
 }
-async function accountRows(input, pending) {
+async function accountRows(input, pending, includeNumbers = true) {
   const ownerTelegram = managementOwner().telegram;
+  const searchable = ["username", "first_name", "last_name", ...includeNumbers ? ["student_number"] : []];
   return pageRows("portal_profiles", {
-    select: "id,username,first_name,last_name,student_number,active,role,review_status,telegram_id,requested_at",
+    select: "id," + searchable.join(",") + ",active,role,review_status,telegram_id,requested_at",
     order: "requested_at.desc,id.desc",
-    ...search(input, ["username", "first_name", "last_name", "student_number"]),
+    ...search(input, searchable),
     ...choice(input, "role", ["student", "teacher"]),
     ...pending ? { active: "eq.false", review_status: "eq.pending", ...input.range ? rangeFilter(input.range, "requested_at") : {} } : { ...choice(input, "active", ["true", "false"]), ...choice(input, "review_status", ["approved", "pending", "rejected"]) }
   }, input, (row) => ({
@@ -118,7 +120,7 @@ async function accountRows(input, pending) {
     cells: [
       fullName(row),
       row.username,
-      row.student_number,
+      includeNumbers ? row.student_number : null,
       roles[row.role],
       label(row.review_status),
       row.active ? "\u0641\u0639\u0627\u0644" : "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644",

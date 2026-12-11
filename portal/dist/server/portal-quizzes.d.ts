@@ -1,14 +1,10 @@
 import { type Profile } from './portal-store.js';
-interface Question {
-    prompt: string;
-    options: string[];
-    correct: number;
-}
+import { type QuizQuestion } from '../quiz-questions.js';
 interface Quiz {
     id: string;
     title: string;
     published: boolean;
-    content: Question[];
+    content: QuizQuestion[];
     audience: string[];
     course_name: string | null;
     deadline_at: string | null;
@@ -18,6 +14,7 @@ interface Quiz {
         last_name: string;
     };
     quiz_version?: string;
+    notify_telegram?: boolean;
 }
 interface Student {
     username: string;
@@ -34,6 +31,20 @@ interface StudentGroup {
 }
 export declare const quizManager: (profile: Profile | null) => boolean;
 export declare function quizAction(action: string, body: Record<string, unknown>, profile: Profile): Promise<{
+    questions: {
+        prompt: string;
+        options: string[];
+        correct?: number;
+        type?: 'written';
+        modelAnswer?: string;
+        points: number;
+    }[];
+} | {
+    score: number;
+    pending: boolean;
+    maxScore: number;
+    choiceMax: number;
+} | {
     groups: Pick<StudentGroup, "id" | "name">[];
     group?: undefined;
 } | {
@@ -45,6 +56,8 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
     serverNow?: undefined;
@@ -56,6 +69,8 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     more: boolean;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -68,6 +83,8 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     more?: undefined;
     student: Student;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -79,9 +96,11 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     students?: undefined;
     student?: undefined;
     quizzes: Quiz[];
-    results: unknown;
+    results: never[];
     courseName: string;
     more?: boolean | undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -104,15 +123,27 @@ export declare function quizAction(action: string, body: Record<string, unknown>
             last_name: string;
         };
         quiz_version?: string;
+        notify_telegram?: boolean;
         expiresAt: string | null;
         questionCount: number;
+        maxScore: number;
         content: {
             prompt: string;
             options: string[];
+            type?: "written" | undefined;
+            points?: number | undefined;
         }[];
     }[];
-    results: unknown;
+    results: {
+        score: number;
+        pending: boolean;
+        maxScore: number;
+        choiceMax: number;
+        quiz_id: string;
+    }[];
     serverNow: number;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -123,6 +154,36 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    ok: boolean;
+    id: string;
+    notificationsSkipped?: undefined;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    score?: undefined;
+} | {
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    ok: boolean;
+    notificationsSkipped: boolean;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    score?: undefined;
+} | {
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok: boolean;
     delivery: {
         sent: number;
@@ -140,6 +201,8 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt: string;
@@ -147,6 +210,8 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     content: {
         prompt: string;
         options: string[];
+        type?: "written" | undefined;
+        points?: number | undefined;
     }[];
     results?: undefined;
     score?: undefined;
@@ -155,18 +220,54 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
     serverNow?: undefined;
     content?: undefined;
-    results: unknown;
+    results: {
+        score: number;
+        pending: boolean;
+        maxScore: number;
+        choiceMax: number;
+        submitted_at: string;
+        portal_profiles: Pick<Student, "first_name" | "last_name" | "student_number">;
+        studentId?: string | undefined;
+        written?: {
+            prompt: string;
+            modelAnswer: string | undefined;
+            answer: string | number;
+            points: number;
+            grade: number | undefined;
+        }[] | undefined;
+    }[];
     score?: undefined;
+} | {
+    score: number;
+    pending: boolean;
+    maxScore: number;
+    choiceMax: number;
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    ok: boolean;
 } | {
     students?: undefined;
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -176,6 +277,20 @@ export declare function quizAction(action: string, body: Record<string, unknown>
     score: number;
 }>;
 export declare function controlCenterQuizAction(action: string, body: Record<string, unknown>, profile: Profile): Promise<{
+    questions: {
+        prompt: string;
+        options: string[];
+        correct?: number;
+        type?: 'written';
+        modelAnswer?: string;
+        points: number;
+    }[];
+} | {
+    score: number;
+    pending: boolean;
+    maxScore: number;
+    choiceMax: number;
+} | {
     groups: Pick<StudentGroup, "id" | "name">[];
     group?: undefined;
 } | {
@@ -187,6 +302,8 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
     serverNow?: undefined;
@@ -198,6 +315,8 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     more: boolean;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -210,6 +329,8 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     more?: undefined;
     student: Student;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -221,9 +342,11 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     students?: undefined;
     student?: undefined;
     quizzes: Quiz[];
-    results: unknown;
+    results: never[];
     courseName: string;
     more?: boolean | undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -246,15 +369,27 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
             last_name: string;
         };
         quiz_version?: string;
+        notify_telegram?: boolean;
         expiresAt: string | null;
         questionCount: number;
+        maxScore: number;
         content: {
             prompt: string;
             options: string[];
+            type?: "written" | undefined;
+            points?: number | undefined;
         }[];
     }[];
-    results: unknown;
+    results: {
+        score: number;
+        pending: boolean;
+        maxScore: number;
+        choiceMax: number;
+        quiz_id: string;
+    }[];
     serverNow: number;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -265,6 +400,36 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    ok: boolean;
+    id: string;
+    notificationsSkipped?: undefined;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    score?: undefined;
+} | {
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    ok: boolean;
+    notificationsSkipped: boolean;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    score?: undefined;
+} | {
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok: boolean;
     delivery: {
         sent: number;
@@ -282,6 +447,8 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt: string;
@@ -289,6 +456,8 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     content: {
         prompt: string;
         options: string[];
+        type?: "written" | undefined;
+        points?: number | undefined;
     }[];
     results?: undefined;
     score?: undefined;
@@ -297,18 +466,54 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
     serverNow?: undefined;
     content?: undefined;
-    results: unknown;
+    results: {
+        score: number;
+        pending: boolean;
+        maxScore: number;
+        choiceMax: number;
+        submitted_at: string;
+        portal_profiles: Pick<Student, "first_name" | "last_name" | "student_number">;
+        studentId?: string | undefined;
+        written?: {
+            prompt: string;
+            modelAnswer: string | undefined;
+            answer: string | number;
+            points: number;
+            grade: number | undefined;
+        }[] | undefined;
+    }[];
     score?: undefined;
+} | {
+    score: number;
+    pending: boolean;
+    maxScore: number;
+    choiceMax: number;
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    ok: boolean;
 } | {
     students?: undefined;
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -318,6 +523,20 @@ export declare function controlCenterQuizAction(action: string, body: Record<str
     score: number;
 }>;
 export declare function delegatedQuizDraftAction(action: string, body: Record<string, unknown>, profile: Profile): Promise<{
+    questions: {
+        prompt: string;
+        options: string[];
+        correct?: number;
+        type?: 'written';
+        modelAnswer?: string;
+        points: number;
+    }[];
+} | {
+    score: number;
+    pending: boolean;
+    maxScore: number;
+    choiceMax: number;
+} | {
     groups: Pick<StudentGroup, "id" | "name">[];
     group?: undefined;
 } | {
@@ -329,6 +548,8 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
     serverNow?: undefined;
@@ -340,6 +561,8 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     more: boolean;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -352,6 +575,8 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     more?: undefined;
     student: Student;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -363,9 +588,11 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     students?: undefined;
     student?: undefined;
     quizzes: Quiz[];
-    results: unknown;
+    results: never[];
     courseName: string;
     more?: boolean | undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -388,15 +615,27 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
             last_name: string;
         };
         quiz_version?: string;
+        notify_telegram?: boolean;
         expiresAt: string | null;
         questionCount: number;
+        maxScore: number;
         content: {
             prompt: string;
             options: string[];
+            type?: "written" | undefined;
+            points?: number | undefined;
         }[];
     }[];
-    results: unknown;
+    results: {
+        score: number;
+        pending: boolean;
+        maxScore: number;
+        choiceMax: number;
+        quiz_id: string;
+    }[];
     serverNow: number;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
@@ -407,6 +646,36 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    ok: boolean;
+    id: string;
+    notificationsSkipped?: undefined;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    score?: undefined;
+} | {
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    ok: boolean;
+    notificationsSkipped: boolean;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    score?: undefined;
+} | {
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok: boolean;
     delivery: {
         sent: number;
@@ -424,6 +693,8 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt: string;
@@ -431,6 +702,8 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     content: {
         prompt: string;
         options: string[];
+        type?: "written" | undefined;
+        points?: number | undefined;
     }[];
     results?: undefined;
     score?: undefined;
@@ -439,18 +712,54 @@ export declare function delegatedQuizDraftAction(action: string, body: Record<st
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;
     serverNow?: undefined;
     content?: undefined;
-    results: unknown;
+    results: {
+        score: number;
+        pending: boolean;
+        maxScore: number;
+        choiceMax: number;
+        submitted_at: string;
+        portal_profiles: Pick<Student, "first_name" | "last_name" | "student_number">;
+        studentId?: string | undefined;
+        written?: {
+            prompt: string;
+            modelAnswer: string | undefined;
+            answer: string | number;
+            points: number;
+            grade: number | undefined;
+        }[] | undefined;
+    }[];
     score?: undefined;
+} | {
+    score: number;
+    pending: boolean;
+    maxScore: number;
+    choiceMax: number;
+    students?: undefined;
+    more?: undefined;
+    student?: undefined;
+    quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
+    delivery?: undefined;
+    expiresAt?: undefined;
+    serverNow?: undefined;
+    content?: undefined;
+    results?: undefined;
+    ok: boolean;
 } | {
     students?: undefined;
     more?: undefined;
     student?: undefined;
     quizzes?: undefined;
+    id?: undefined;
+    notificationsSkipped?: undefined;
     ok?: undefined;
     delivery?: undefined;
     expiresAt?: undefined;

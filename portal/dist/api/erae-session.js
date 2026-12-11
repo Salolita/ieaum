@@ -1,3 +1,4 @@
+import { quizDraftBodyBytes, quizGenerationBodyBytes } from "../quiz-questions.js";
 import portal from "./portal.js";
 import { manageSite } from "../server/site-management.js";
 import { readHomeContent, replaceHomeContent } from "../server/home-content.js";
@@ -75,7 +76,11 @@ var erae_session_default = {
         if (setting("PORTAL_ENABLED") !== "true") return reply({ error: "\u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." }, 503);
         return await talentAction(request, action2, body2);
       }
-      const input = await readBody(request, content === "contacts" || content === "1" ? 5e4 : void 0);
+      const quizBody = params.get("quizBody");
+      const input = await readBody(request, quizBody === "generate" ? quizGenerationBodyBytes : quizBody === "draft" ? quizDraftBodyBytes : content === "contacts" || content === "1" ? 5e4 : void 0);
+      if (quizBody && (quizBody === "generate" ? input.action !== "quiz:generate" : quizBody !== "draft" || !["quiz:create", "quiz:update", "quiz:submit"].some((action2) => action2 === input.action))) {
+        throw new PortalError(400, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0622\u0632\u0645\u0648\u0646 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+      }
       if (params.get("siteComments") === "1") return await changeSiteComments(request, input);
       if (params.get("siteManagement") === "1") return await manageSite(request, input);
       const action = input.action;
@@ -88,7 +93,8 @@ var erae_session_default = {
       const headers = new Headers(request.headers);
       headers.delete("Content-Length");
       headers.set("Origin", setting("PORTAL_ORIGIN"));
-      return await portal.fetch(new Request(setting("PORTAL_ORIGIN") + "/api/portal", { method: "POST", headers, body: JSON.stringify(body) }));
+      const destination = setting("PORTAL_ORIGIN") + "/api/portal" + (quizBody ? "?quizBody=" + quizBody : "");
+      return await portal.fetch(new Request(destination, { method: "POST", headers, body: JSON.stringify(body) }));
     } catch (error) {
       const response = error instanceof PortalError ? reply({ error: error.message }, error.status) : reply({ error: "\u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u0628\u0631\u0642\u0631\u0627\u0631 \u0646\u0634\u062F." }, 503);
       if (transfer) for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);

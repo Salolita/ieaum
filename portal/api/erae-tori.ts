@@ -333,8 +333,10 @@ export default {
         const room = await load({ id: `eq.${roomId}` });
         if (!(get && room.owner_id===profile.id) && !await siteAllowed(profile,get?'legacy.rooms':'legacy.rooms.edit',ownerAccount(profile))) return fail(403, 'دسترسی به فهرست شرکت‌کنندگان مجاز نیست.');
         const { runId, participants } = await presentationRoster(room, get ? undefined : await readBody(request, 2000));
-        return reply({ runId, participants: participants.map(({ id, name, seconds, active, answered }) => ({
-          id, name, seconds, active, answered,
+        const includeNumbers = get && params.get('rosterDetails') === '1' &&
+          (ownerAccount(profile) || (room.owner_id === profile.id && profile.role === 'teacher'));
+        return reply({ runId, participants: participants.map(({ id, name, seconds, active, answered, studentNumber }) => ({
+          id, name, seconds, active, answered, ...(includeNumbers ? { studentNumber } : {}),
         })) });
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });

@@ -11,7 +11,7 @@ const migrations = [
   '202611280001_uniludo_ranked', '202611280002_uniludo_online', '202611280005_uniludo_turn_timing',
   '202611280004_andaz_courses', '202611290001_talent', '202612070001_service_usage_and_jetons',
   '202612020001_quiz_management', '202612020002_presentation_lifecycle', '202612020004_uniludo_room_reliability',
-  '202612090001_service_usage_time',
+  '202612090001_service_usage_time', '202612090003_quiz_written_and_bot_cancel',
 ];
 const ids = Array.from({length: 9}, (_, index) => '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'));
 const scalar = async (sql: string, params: unknown[] = []) => (await db.query<{ value: any }>(sql, params)).rows[0]?.value;
@@ -47,7 +47,7 @@ try {
   const firstVersion = await scalar('select quiz_version as value from public.portal_quizzes where id=$1',[quiz]);
   assert.ok(await scalar('select public.portal_start_quiz($1,$2) as value',[quiz,ids[1]]));
   assert.equal(await scalar("select public.portal_submit_quiz($1,$2,'[]',0) as value",[quiz,ids[1]]),0);
-  const updatedQuiz = JSON.stringify({title:'Edited', audience:['student2'], content:[]});
+  const updatedQuiz = JSON.stringify({title:'Edited', audience:['student2'], content:[], notify_telegram:false});
   assert.equal(await scalar('select public.portal_edit_quiz_as_manager($1,$2) as value',[quiz,updatedQuiz]),false);
   assert.equal(await scalar('select public.portal_reset_quiz($1) as value',[quiz]),true);
   assert.equal(await scalar('select published as value from public.portal_quizzes where id=$1',[quiz]),false);
@@ -55,6 +55,11 @@ try {
   assert.equal(await scalar('select count(*)::int as value from public.portal_submissions'),0);
   assert.equal(await scalar('select public.portal_start_quiz($1,$2) as value',[quiz,ids[1]]),null);
   assert.equal(await scalar('select public.portal_edit_quiz_as_manager($1,$2) as value',[quiz,updatedQuiz]),true);
+  assert.equal(await scalar('select notify_telegram as value from public.portal_quizzes where id=$1',[quiz]),false);
+  assert.equal(await scalar("select has_table_privilege('anon','public.portal_bot_cancelled_prompts','select') as value"),false);
+  assert.equal(await scalar("select has_table_privilege('authenticated','public.portal_bot_cancelled_prompts','update') as value"),false);
+  assert.equal(await scalar("select has_table_privilege('service_role','public.portal_bot_cancelled_prompts','insert') as value"),true);
+  assert.equal(await scalar("select has_function_privilege('anon','public.portal_edit_quiz_as_manager(uuid,jsonb)','execute') as value"),false);
   await db.query('update public.portal_quizzes set published=true where id=$1',[quiz]);
   assert.equal(await scalar("select public.portal_submit_quiz_checked($1,$2,'[]',0,$3) as value",[quiz,ids[2],firstVersion]),null);
 

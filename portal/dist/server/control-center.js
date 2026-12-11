@@ -1,3 +1,4 @@
+import { quizDraftBodyBytes, quizGenerationBodyBytes } from "../quiz-questions.js";
 import { grantsForSite, manageAdminGrants } from "./admin-grants.js";
 import { canOpenDashboard, hasSitePermission } from "../admin-permissions.js";
 import { controlCenterPresentationRoster } from "../api/erae-tori.js";
@@ -32,7 +33,9 @@ const quizActions = /* @__PURE__ */ new Set([
   "quiz:student-lookup",
   "quiz:groups",
   "quiz:group-members",
-  "quiz:group-save"
+  "quiz:group-save",
+  "quiz:generate",
+  "quiz:grade"
 ]);
 const requiredPermissions = {
   overview: "overview",
@@ -81,7 +84,7 @@ function allowedAction(grants, action, body) {
   if (action === "jetons:recipients") return grants.some((right) => right.startsWith("jetons."));
   if (action === "health") return grants.includes("health") || body.service === "numeralab" && grants.includes("numeralab") || body.service === "live-code" && grants.includes("live-code");
   if (quizActions.has(action)) {
-    if (action === "quiz:create") return grants.includes("quizzes.create");
+    if (action === "quiz:create" || action === "quiz:generate") return grants.includes("quizzes.create");
     return quizRead.has(action) ? hasSitePermission(grants, "quizzes") : grants.includes("quizzes.edit");
   }
   return Object.hasOwn(requiredPermissions, action) && hasSitePermission(grants, requiredPermissions[action]);
@@ -109,7 +112,17 @@ async function controlCenter(request) {
     if (!owner && !grants.length) {
       throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u0627\u0644\u06A9 IEAUM \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.", void 0, "control-center-access");
     }
-    const response = request.method === "GET" ? reply(owner ? { authorized: true } : { authorized: true, owner: false, permissions: grants }) : await perform(profile, await readBody(request, 57e3), owner, grants);
+    let response;
+    if (request.method === "GET") {
+      response = reply(owner ? { authorized: true } : { authorized: true, owner: false, permissions: grants });
+    } else {
+      const larger = new URL(request.url).searchParams.get("quizBody");
+      const input = await readBody(request, larger === "generate" ? quizGenerationBodyBytes : larger === "draft" ? quizDraftBodyBytes : 57e3);
+      if (larger && (larger === "generate" ? input.action !== "quiz:generate" : larger !== "draft" || input.action !== "quiz:create" && input.action !== "quiz:update")) {
+        throw new PortalError(400, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0622\u0632\u0645\u0648\u0646 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+      }
+      response = await perform(profile, input, owner, grants);
+    }
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Content-Type-Options", "nosniff");
     return response;
@@ -121,6 +134,7 @@ async function controlCenter(request) {
 }
 async function perform(profile, body, owner, grants) {
   const ownerTelegram = managementOwner().telegram;
+  const includeNumbers = owner || profile.role === "teacher";
   const action = field(body, "action");
   if (["admins:list", "admins:search", "admins:get", "admins:save"].includes(action)) {
     if (!owner) throw new PortalError(403, "\u062A\u0639\u0631\u06CC\u0641 \u0627\u062F\u0645\u06CC\u0646 \u0641\u0642\u0637 \u062F\u0631 \u0627\u062E\u062A\u06CC\u0627\u0631 \u0645\u0627\u0644\u06A9 IEAUM \u0627\u0633\u062A.");
@@ -148,7 +162,7 @@ async function perform(profile, body, owner, grants) {
       return reply(await data.serviceTimeUsage(body.range));
     case "jetons:recipients":
       await limit("control-center-jeton-search:" + profile.id, 40);
-      return reply(await data.jetonRecipients(body.search));
+      return reply(await data.jetonRecipients(body.search, void 0, includeNumbers));
     case "jetons:grant":
     case "jetons:debit":
       if (typeof body.requestId !== "string" || !uuidPattern.test(body.requestId)) {
@@ -173,9 +187,9 @@ async function perform(profile, body, owner, grants) {
     case "comment:delete":
       return moderateComment(profile.id, { ...body, action: action.slice(8) });
     case "accounts":
-      return reply(await data.accountRows(body, false));
+      return reply(await data.accountRows(body, false, includeNumbers));
     case "account-reviews":
-      return reply(await data.accountRows(body, true));
+      return reply(await data.accountRows(body, true, includeNumbers));
     case "account:enable":
     case "account:disable": {
       const id = data.requireId(body);
@@ -206,15 +220,18 @@ async function perform(profile, body, owner, grants) {
     case "presentation:remove": {
       await limit("erae-moderate-players:" + profile.id, 100);
       const roster = await controlCenterPresentationRoster(data.requireId(body), action === "presentation:remove" ? body : void 0);
-      if (action !== "presentation:attendance") return reply(roster);
+      if (action !== "presentation:attendance") return reply(includeNumbers ? roster : {
+        ...roster,
+        participants: roster.participants.map(({ studentNumber: _number, ...row }) => row)
+      });
       const rows = roster.participants.map((row) => [
-        row.studentNumber ?? "",
+        ...includeNumbers ? [row.studentNumber ?? ""] : [],
         row.name,
         row.seconds ?? "",
         attendanceStatus(row.active),
         attendanceAccountStatus(row.accountStatus)
       ]);
-      return new Response(csvText([["\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC", "\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A", "\u062D\u0633\u0627\u0628 \u062F\u0631 \u067E\u0644\u062A\u0641\u0631\u0645"], ...rows]), {
+      return new Response(csvText([[...includeNumbers ? ["\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC"] : [], "\u0646\u0627\u0645", "\u0645\u062F\u062A \u062D\u0636\u0648\u0631 (\u062B\u0627\u0646\u06CC\u0647)", "\u0648\u0636\u0639\u06CC\u062A", "\u062D\u0633\u0627\u0628 \u062F\u0631 \u067E\u0644\u062A\u0641\u0631\u0645"], ...rows]), {
         headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="erae-tori-attendance.csv"', "Referrer-Policy": "no-referrer" }
       });
     }
@@ -222,7 +239,7 @@ async function perform(profile, body, owner, grants) {
       return reply(await data.departures(body));
     case "andaz:report":
       await limit("site-andaz-report:" + profile.id, 100);
-      return andazReport(body, true);
+      return andazReport(body, true, includeNumbers);
     case "talent":
       return reply(await data.talent(body));
     case "talent:topics":

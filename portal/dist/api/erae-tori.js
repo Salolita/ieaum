@@ -359,12 +359,14 @@ var erae_tori_default = {
         const room2 = await load({ id: `eq.${roomId}` });
         if (!(get && room2.owner_id === profile.id) && !await siteAllowed(profile, get ? "legacy.rooms" : "legacy.rooms.edit", ownerAccount(profile))) return fail(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0641\u0647\u0631\u0633\u062A \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u06AF\u0627\u0646 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
         const { runId: runId2, participants } = await presentationRoster(room2, get ? void 0 : await readBody(request, 2e3));
-        return reply({ runId: runId2, participants: participants.map(({ id, name, seconds, active, answered }) => ({
+        const includeNumbers = get && params.get("rosterDetails") === "1" && (ownerAccount(profile) || room2.owner_id === profile.id && profile.role === "teacher");
+        return reply({ runId: runId2, participants: participants.map(({ id, name, seconds, active, answered, studentNumber: studentNumber2 }) => ({
           id,
           name,
           seconds,
           active,
-          answered
+          answered,
+          ...includeNumbers ? { studentNumber: studentNumber2 } : {}
         })) });
       }
       const room = await load({ id: `eq.${roomId}`, owner_id: `eq.${profile.id}` });

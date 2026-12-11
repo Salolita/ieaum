@@ -1,3 +1,4 @@
+import { quizDraftBodyBytes, quizGenerationBodyBytes } from "../quiz-questions.js";
 import {
   cookieValue,
   currentProfile,
@@ -96,8 +97,12 @@ var portal_default = {
       if (setting("PORTAL_ENABLED") !== "true") throw new PortalError(503, "\u0633\u0627\u0645\u0627\u0646\u0647\u0654 \u062D\u0633\u0627\u0628\u200C\u0647\u0627 \u0647\u0646\u0648\u0632 \u0631\u0627\u0647\u200C\u0627\u0646\u062F\u0627\u0632\u06CC \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.");
       if (url.searchParams.get("telegram") === "1") return await telegramWebhook(request);
       if (request.headers.get("origin") !== setting("PORTAL_ORIGIN")) throw new PortalError(403, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-      const body = await readBody(request);
+      const largerQuizRequest = url.searchParams.get("quizBody");
+      const body = await readBody(request, largerQuizRequest === "generate" ? quizGenerationBodyBytes : largerQuizRequest === "draft" ? quizDraftBodyBytes : void 0);
       const action = field(body, "action");
+      if (largerQuizRequest && (largerQuizRequest === "generate" ? action !== "quiz:generate" : largerQuizRequest !== "draft" || !["quiz:create", "quiz:update", "quiz:submit"].includes(action))) {
+        throw new PortalError(400, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0622\u0632\u0645\u0648\u0646 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+      }
       const ip = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || "unknown";
       if (action === "service:opened" || action === "service:time") {
         const target = field(body, "target");

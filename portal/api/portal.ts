@@ -1,3 +1,4 @@
+import { quizDraftBodyBytes, quizGenerationBodyBytes } from '../quiz-questions.js';
 import {
   cookieValue, currentProfile, digest, field, limit, PortalError,
   query, readBody, reply, rpc, setting, studentNumber, supabase, token, tokenPattern, verifyPassword, write,
@@ -89,8 +90,14 @@ export default {
       if (setting('PORTAL_ENABLED') !== 'true') throw new PortalError(503, 'سامانهٔ حساب‌ها هنوز راه‌اندازی نشده است.');
       if (url.searchParams.get('telegram') === '1') return await telegramWebhook(request);
       if (request.headers.get('origin') !== setting('PORTAL_ORIGIN')) throw new PortalError(403, 'درخواست معتبر نیست.');
-      const body = await readBody(request);
+      const largerQuizRequest = url.searchParams.get('quizBody');
+      const body = await readBody(request, largerQuizRequest === 'generate' ? quizGenerationBodyBytes
+        : largerQuizRequest === 'draft' ? quizDraftBodyBytes : undefined);
       const action = field(body, 'action');
+      if (largerQuizRequest && (largerQuizRequest === 'generate' ? action !== 'quiz:generate'
+        : largerQuizRequest !== 'draft' || !['quiz:create', 'quiz:update', 'quiz:submit'].includes(action))) {
+        throw new PortalError(400, 'درخواست آزمون معتبر نیست.');
+      }
       const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
       if (action === 'service:opened' || action === 'service:time') {
         const target = field(body, 'target');

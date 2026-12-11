@@ -1,3 +1,4 @@
+import { quizDraftBodyBytes, quizGenerationBodyBytes } from '../quiz-questions.js';
 import portal from './portal.js';
 import { manageSite } from '../server/site-management.js';
 import { readHomeContent, replaceHomeContent } from '../server/home-content.js';
@@ -70,7 +71,13 @@ export default {
         if (setting('PORTAL_ENABLED') !== 'true') return reply({error:'سامانهٔ حساب‌ها در دسترس نیست.'},503);
         return await talentAction(request, action, body);
       }
-      const input = await readBody(request, content === 'contacts' || content === '1' ? 50_000 : undefined);
+      const quizBody = params.get('quizBody');
+      const input = await readBody(request, quizBody === 'generate' ? quizGenerationBodyBytes : quizBody === 'draft'
+        ? quizDraftBodyBytes : content === 'contacts' || content === '1' ? 50_000 : undefined);
+      if (quizBody && (quizBody === 'generate' ? input.action !== 'quiz:generate'
+        : quizBody !== 'draft' || !['quiz:create', 'quiz:update', 'quiz:submit'].some(action => action === input.action))) {
+        throw new PortalError(400, 'درخواست آزمون معتبر نیست.');
+      }
       if (params.get('siteComments') === '1') return await changeSiteComments(request, input);
       if (params.get('siteManagement') === '1') return await manageSite(request, input);
       const action = input.action;
@@ -86,7 +93,8 @@ export default {
       const headers = new Headers(request.headers);
       headers.delete('Content-Length');
       headers.set('Origin', setting('PORTAL_ORIGIN'));
-      return await portal.fetch(new Request(setting('PORTAL_ORIGIN') + '/api/portal', { method: 'POST', headers, body: JSON.stringify(body) }));
+      const destination = setting('PORTAL_ORIGIN') + '/api/portal' + (quizBody ? '?quizBody=' + quizBody : '');
+      return await portal.fetch(new Request(destination, { method: 'POST', headers, body: JSON.stringify(body) }));
     } catch (error) {
       const response = error instanceof PortalError ? reply({ error: error.message }, error.status) : reply({ error: 'ارتباط با سامانهٔ حساب‌ها برقرار نشد.' }, 503);
       if (transfer) for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);

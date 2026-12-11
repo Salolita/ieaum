@@ -53,7 +53,7 @@ async function manageSite(request, body) {
   if (body) {
     if (body.action === "andaz:report") {
       await limit("site-andaz-report:" + profile.id, 100);
-      return andazReport(body);
+      return andazReport(body, false, manager || profile.role === "teacher");
     }
     return moderatePresentation(profile.id, body);
   }

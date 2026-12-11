@@ -6,14 +6,14 @@ const batchSize = 100;
 const pageSize = 25;
 const normalize = (text) => studentNumber(text.normalize("NFKC")).toLowerCase().replace(/ي|ى/g, "\u06CC").replace(/ك/g, "\u06A9").replace(/\p{M}/gu, "").replace(/[\s\u200c\u200d]+/g, " ").trim();
 const categoryTitles = new Map(andazCategories.map(({ id, title }) => [id, title]));
-async function* students({ term, cursor }) {
+async function* students({ term, cursor, includeNumbers }) {
   let after = cursor;
   for (; ; ) {
     const batch = await query("portal_profiles", {
       role: "eq.student",
       active: "eq.true",
       review_status: "eq.approved",
-      select: "id,first_name,last_name,username,student_number,passed:portal_andaz_passed_courses(course_id,credits)",
+      select: "id,first_name,last_name,username," + (includeNumbers ? "student_number," : "") + "passed:portal_andaz_passed_courses(course_id,credits)",
       order: "id.asc",
       limit: String(batchSize),
       ...after ? { id: "gt." + after } : {},
@@ -21,7 +21,7 @@ async function* students({ term, cursor }) {
     });
     for (const student of batch) {
       const name = student.first_name + " " + student.last_name;
-      if (term && ![name, student.username, student.student_number ?? ""].some((value) => normalize(value).includes(term))) continue;
+      if (term && ![name, student.username, includeNumbers ? student.student_number ?? "" : ""].some((value) => normalize(value).includes(term))) continue;
       const passed = parsePlan(Object.fromEntries(student.passed.map((row) => [row.course_id, row.credits])));
       if (term || Object.keys(passed).length) yield { ...student, name, passed };
     }
@@ -30,7 +30,7 @@ async function* students({ term, cursor }) {
   }
 }
 const transcript = (passed) => courses.filter((course) => Object.hasOwn(passed, course.id)).map(({ id, title }) => ({ title, credits: passed[id] }));
-async function andazReport(body, allowEligiblePreview = false) {
+async function andazReport(body, allowEligiblePreview = false, includeNumbers = true) {
   const search = typeof body.search === "string" ? body.search : "";
   const term = normalize(search);
   const cursor = typeof body.cursor === "string" ? body.cursor : "";
@@ -40,9 +40,9 @@ async function andazReport(body, allowEligiblePreview = false) {
   if (body.format === "preview") {
     const rows = [];
     let last = "";
-    for await (const student of students({ term, cursor })) {
+    for await (const student of students({ term, cursor, includeNumbers })) {
       if (rows.length === pageSize) return reply({ rows, next: last });
-      rows.push({ name: student.name, username: student.username, studentNumber: student.student_number, courses: transcript(student.passed) });
+      rows.push({ name: student.name, username: student.username, studentNumber: includeNumbers ? student.student_number : null, courses: transcript(student.passed) });
       last = student.id;
     }
     return reply({ rows, next: "" });
@@ -51,7 +51,7 @@ async function andazReport(body, allowEligiblePreview = false) {
   if (body.format !== "passed" && body.format !== "eligible" && !previewEligible) throw new PortalError(422, "\u0646\u0648\u0639 \u06AF\u0632\u0627\u0631\u0634 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   const eligible = body.format === "eligible" || previewEligible;
   const records = [];
-  for await (const student of students({ term, cursor: "" })) {
+  for await (const student of students({ term, cursor: "", includeNumbers })) {
     if (Object.keys(student.passed).length) records.push(student);
   }
   const output = eligible ? eligibleRows(records) : [

@@ -3,7 +3,7 @@ type Input = Record<string, unknown>;
 export declare const localStamp: (value?: string | null) => string | null;
 export declare function serviceUsage(range: unknown): Promise<ControlUsage>;
 export declare function serviceTimeUsage(range: unknown): Promise<ControlUsageTime>;
-export declare function jetonRecipients(term: unknown, id?: string): Promise<{
+export declare function jetonRecipients(term: unknown, id?: string, includeNumbers?: boolean): Promise<{
     rows: {
         id: string;
         name: string;
@@ -12,7 +12,7 @@ export declare function jetonRecipients(term: unknown, id?: string): Promise<{
     }[];
     more: boolean;
 }>;
-export declare function accountRows(input: Input, pending: boolean): Promise<ControlPage>;
+export declare function accountRows(input: Input, pending: boolean, includeNumbers?: boolean): Promise<ControlPage>;
 export declare function comments(input: Input): Promise<ControlPage>;
 export declare function presentations(input: Input): Promise<ControlPage>;
 export declare function departures(input: Input): Promise<ControlPage>;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { quizAction, quizManager } from '../server/portal-quizzes.ts';
+import { controlCenterQuizAction, delegatedQuizDraftAction, quizAction, quizManager } from '../server/portal-quizzes.ts';
 import { endOfQuizDate } from '../client/utils/quiz-time.ts';
 Object.assign(process.env,{SUPABASE_URL:'https://example.test',SUPABASE_SECRET_KEY:'fixture',TELEGRAM_BOT_TOKEN:'fixture',PORTAL_ORIGIN:'https://numeralab.ieaum.ir'});
 const id='00000000-0000-4000-8000-000000000001';
@@ -12,7 +12,7 @@ const student={...teacher,role:'student',username:'sample'};
 const manager={...student,id:'00000000-0000-4000-8000-000000000002',username:'saleh_2007k',telegram_id:'1484056418'};
 let writeOwner, quizFilter, studentFilter;
 let quiz={id,title:'آزمون یک',audience:['sample','unlinked'],content:[{prompt:'question',options:['1','2','3','4'],correct:1}],published:false,course_name:'آمار',deadline_at:'2099-11-15T20:30:00.000Z',duration_minutes:30,quiz_version:id};
-let messages=[], started=false, group;
+let messages=[], started=false, group, submission;
 globalThis.fetch=async (url,options)=>{
  const path=new URL(url), body=JSON.parse(options.body??'null');
  if(path.pathname.endsWith('portal_rate_limit')) return Response.json(true);
@@ -46,8 +46,18 @@ globalThis.fetch=async (url,options)=>{
  }
  if(path.pathname.endsWith('portal_start_quiz')) {started=true;return Response.json('2099-11-15T20:29:00.000Z');}
  if(path.pathname.endsWith('portal_quiz_starts')) return Response.json([]);
- if(path.pathname.endsWith('portal_submissions')) return Response.json([]);
- if(path.pathname.endsWith('portal_submit_quiz_checked')) return Response.json(started && body.p_version === quiz.quiz_version ? body.p_score : null);
+ if(path.pathname.endsWith('portal_submissions')) {
+   if (!submission) return Response.json([]);
+   if (options.method === 'PATCH') Object.assign(submission, body);
+   const results = path.searchParams.get('select').includes('portal_profiles');
+   return Response.json([{ ...submission, ...(results ? { portal_profiles: { first_name: 'Sample', last_name: 'Student',
+     ...(path.searchParams.get('select').includes('student_number') ? { student_number:'404111222' } : {}) } } : {}) }]);
+ }
+ if(path.pathname.endsWith('portal_submit_quiz_checked')) {
+   if (!started || body.p_version !== quiz.quiz_version) return Response.json(null);
+   submission ??= { quiz_id: id, student_id:memberId, score:body.p_score, answers:body.p_answers, submitted_at:'2026-12-09T12:00:00Z' };
+   return Response.json(submission.score);
+ }
  if(path.pathname.endsWith('sendMessage')) {messages.push(body);return Response.json({ok:true});}
  throw Error(path.href);
 };
@@ -107,4 +117,29 @@ await quizAction('quiz:create',{management:true,title:'نمونهٔ مدیر',co
 assert.equal(writeOwner,manager.id);
 await quizAction('quiz:close',{management:true,id},manager);
 assert.ok(Date.parse(quiz.deadline_at)<=Date.now());
+quiz = { ...quiz, published:false, deadline_at:null, duration_minutes:null, content:[
+  {prompt:'سؤال تستی',options:['الف','ب','پ','ت'],correct:1,points:6.25},
+  {prompt:'سؤال تشریحی',options:[],type:'written',points:13.75,modelAnswer:'پاسخ خصوصی'},
+] };
+submission=undefined;
+assert.equal((await quizAction('quiz:publish',{id,notifyTelegram:false},teacher)).notificationsSkipped,true);
+assert.equal(messages.length,1);
+const mixedQuiz = (await quizAction('quiz:list',{},student)).quizzes[0];
+assert.equal(mixedQuiz.content[1].type,'written');
+assert.equal(Object.hasOwn(mixedQuiz.content[1],'modelAnswer'),false);
+assert.equal(Object.hasOwn(mixedQuiz.content[0],'correct'),false);
+assert.equal(mixedQuiz.maxScore,20);
+assert.deepEqual(await quizAction('quiz:submit',{id,answers:[1,'پاسخ دانشجو']},student),{
+  score:6.25,pending:true,maxScore:20,choiceMax:6.25,
+});
+assert.equal((await quizAction('quiz:list',{},student)).results[0].pending,true);
+assert.equal((await quizAction('quiz:results',{id},teacher)).results[0].portal_profiles.student_number,'404111222');
+assert.equal(Object.hasOwn((await controlCenterQuizAction('quiz:results',{id},student)).results[0].portal_profiles,'student_number'),false);
+await delegatedQuizDraftAction('quiz:students',{search:'404'},student);
+assert.doesNotMatch(studentFilter ?? '',/student_number/);
+await assert.rejects(quizAction('quiz:grade',{id,studentId:memberId,grades:[13.76]},teacher),{status:422});
+assert.equal((await quizAction('quiz:grade',{id,studentId:memberId,grades:[12.5]},teacher)).score,18.75);
+assert.equal((await quizAction('quiz:list',{},student)).results[0].score,18.75);
+assert.equal((await quizAction('quiz:results',{id},teacher)).results[0].written[0].grade,12.5);
+assert.equal((await quizAction('quiz:submit',{id,answers:[0,'پاسخ دوم']},student)).score,18.75);
 console.log('Quiz delivery links, grading, teacher-private student groups, and owner creation and moderation verified.');

@@ -37,6 +37,7 @@ export interface ReviewCallback {
     data?: string;
     message?: {
         message_id?: number;
+        text?: string;
         chat?: {
             id?: number;
             type?: string;

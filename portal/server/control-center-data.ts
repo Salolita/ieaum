@@ -89,26 +89,28 @@ async function pageRows<T>(table: string, filters: Filters, input: Input, projec
 type ProfileRow = { id:string; username:string; first_name:string; last_name:string; student_number:string | null;
   active:boolean; role:keyof typeof roles; review_status:string; telegram_id:string | null; requested_at:string };
 
-export async function jetonRecipients(term: unknown, id?: string) {
+export async function jetonRecipients(term: unknown, id?: string, includeNumbers = true) {
+  const searchable = ['username','first_name','last_name',...(includeNumbers ? ['student_number'] : [])];
   const rows = await query<Pick<ProfileRow,'id'|'username'|'first_name'|'last_name'|'student_number'>[]>('portal_profiles',{
-    select:'id,username,first_name,last_name,student_number', active:'eq.true', review_status:'eq.approved',
+    select:'id,' + searchable.join(','), active:'eq.true', review_status:'eq.approved',
     order:'last_name.asc,first_name.asc,id.asc', limit:id?'1':'13',
-    ...(id ? {id:'eq.'+id} : search({search:term},['username','first_name','last_name','student_number'])),
+    ...(id ? {id:'eq.'+id} : search({search:term},searchable)),
   });
-  return {rows:rows.slice(0,12).map(row=>({id:row.id,name:fullName(row)??row.username,username:row.username,studentNumber:row.student_number})),
+  return {rows:rows.slice(0,12).map(row=>({id:row.id,name:fullName(row)??row.username,username:row.username,studentNumber:includeNumbers ? row.student_number : null})),
     more:rows.length>12};
 }
 
-export async function accountRows(input: Input, pending: boolean) {
+export async function accountRows(input: Input, pending: boolean, includeNumbers = true) {
   const ownerTelegram = managementOwner().telegram;
+  const searchable = ['username','first_name','last_name',...(includeNumbers ? ['student_number'] : [])];
   return pageRows<ProfileRow>('portal_profiles', {
-    select:'id,username,first_name,last_name,student_number,active,role,review_status,telegram_id,requested_at',
-    order:'requested_at.desc,id.desc', ...search(input,['username','first_name','last_name','student_number']),
+    select:'id,' + searchable.join(',') + ',active,role,review_status,telegram_id,requested_at',
+    order:'requested_at.desc,id.desc', ...search(input,searchable),
     ...choice(input,'role',['student','teacher']),
     ...(pending ? { active:'eq.false', review_status:'eq.pending', ...(input.range ? rangeFilter(input.range,'requested_at') : {}) }
       : { ...choice(input,'active',['true','false']), ...choice(input,'review_status',['approved','pending','rejected']) }),
   }, input, row => ({
-    id:row.id, cells:[fullName(row), row.username, row.student_number, roles[row.role], label(row.review_status),
+    id:row.id, cells:[fullName(row), row.username, includeNumbers ? row.student_number : null, roles[row.role], label(row.review_status),
       row.active ? 'فعال' : 'غیرفعال', row.telegram_id ? 'متصل' : 'جدا', localStamp(row.requested_at)],
     actions:pending ? ['approve','reject'] : row.review_status === 'approved' && row.telegram_id !== ownerTelegram
       ? [row.active ? 'disable' : 'enable'] : [],

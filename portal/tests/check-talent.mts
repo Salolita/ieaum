@@ -116,7 +116,7 @@ try {
       const {rows}=await db.query<{value:unknown}>(rpcRows.has(name)?`select * from ${name}(${placeholders})`:`select ${name}(${placeholders}) as value`,args);
       return Response.json(rpcRows.has(name)?rows:rows[0].value ?? null);
     }
-    if (name==='portal_required_channels') return Response.json([]);
+    if (name==='portal_required_channels' || name==='portal_bot_cancelled_prompts') return Response.json([]);
     if (name==='portal_talent_custom_topics') return Response.json((await db.query('select id,title,kind,category from portal_talent_custom_topics')).rows);
     if (options?.method==='POST') {
       if (name==='portal_tickets') await db.query('insert into portal_tickets(token_hash,profile_id,telegram_id,expires_at) values($1,$2,$3,$4)',

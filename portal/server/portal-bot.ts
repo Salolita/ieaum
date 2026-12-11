@@ -23,6 +23,7 @@ import {talentChatPrefix, talentTitle} from '../talent/catalog.js';
 import {handleTalentReply, openTalent, openTalentChat, talentCallback} from './talent-bot.js';
 import {serviceAccessLabel, setServiceAccessPreference, showServiceAccessMenu} from './service-access-notices.js';
 import { jetonBotCallback, jetonBotReply, openJetonBotMenu } from './manual-jetons.js';
+import { cancelBotPrompt, cancelledBotPrompt, clearBotAccountList, isBotCancel, isBotWorkflow, isNativeCancel, validBotMessageId } from './bot-cancel.js';
 
 const labels = {
   home: 'ورود به پنل', solver: 'نامرالب', quizzes: 'آزمون‌ها', student: 'ساخت حساب دانشجو', teacher: 'ساخت حساب استاد',
@@ -69,6 +70,10 @@ export async function refreshPortalMenu(chat: string, hasAccount: boolean) {
     reply_markup: keyboard(chat, hasAccount, await botGrants(chat)) });
 }
 
+async function returnToMenu(chat: string) {
+  await refreshPortalMenu(chat, Boolean(await accountForChat(chat)));
+}
+
 export async function telegramWebhook(request: Request) {
   if (!equalSecret(request.headers.get('x-telegram-bot-api-secret-token') ?? '', setting('TELEGRAM_WEBHOOK_SECRET'))) {
     throw new PortalError(403, 'درخواست معتبر نیست.');
@@ -86,6 +91,36 @@ export async function telegramWebhook(request: Request) {
   if (update.callback_query) {
     const callback = update.callback_query as ReviewCallback;
     const channel = callback.message?.chat;
+    const data = callback.data;
+    if (channel?.type === 'private' && channel.id === callback.from?.id && typeof callback.id === 'string' && typeof data === 'string') {
+      const chat = String(channel.id);
+      const messageId = callback.message?.message_id;
+      if (isBotCancel(data) || isNativeCancel(data)) {
+        await limit('bot-cancel:' + chat, 25);
+        const promptId = data.startsWith('bot:cancel:') ? Number(data.slice('bot:cancel:'.length)) : messageId;
+        if (isBotCancel(data) && validBotMessageId(promptId) && validBotMessageId(messageId) && promptId <= messageId) {
+          await cancelBotPrompt(chat, promptId);
+        }
+        if (data.startsWith('acct:')) {
+          await handleAccountCallback(callback, refreshPortalMenu, sendReset);
+          await clearBotAccountList(chat);
+        } else if (data.startsWith('announce-')) {
+          await decideAnnouncement(callback);
+        } else {
+          if (data === 'bot:cancel' && callback.message?.text?.startsWith('برای مدیریت حساب، شمارهٔ ردیف')) await clearBotAccountList(chat);
+          await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'لغو شد.' }).catch(() => {});
+          if (validBotMessageId(messageId)) await telegram('editMessageReplyMarkup', {
+            chat_id: chat, message_id: messageId, reply_markup: { inline_keyboard: [] },
+          }).catch(() => {});
+        }
+        await returnToMenu(chat);
+        return reply({ ok: true });
+      }
+      if (isBotWorkflow(data) && await cancelledBotPrompt(chat, messageId)) {
+        await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'این عملیات لغو شده است.' }).catch(() => {});
+        return reply({ ok: true });
+      }
+    }
     if (typeof callback.data==='string' && callback.data.startsWith('rights:')) {
       await adminBotCallback(callback);
       return reply({ok:true});
@@ -184,7 +219,18 @@ export async function telegramWebhook(request: Request) {
     }
     if (!text) return reply({ ok: true });
     await limit(`telegram:${chat}`, 25);
+    if (text === labels.back || text === 'لغو' || command === '/cancel') {
+      await cancelBotPrompt(chat, message.message_id);
+      if (can('accountEdit')) await clearBotAccountList(chat);
+      if (can('broadcast')) await announcementInput(chat, message.message_id, '/cancel');
+      await returnToMenu(chat);
+      return reply({ ok: true });
+    }
     if (!await requireMembership(chat, isAdmin || chat===ownerTelegram)) return reply({ ok: true });
+    if (replied && await cancelledBotPrompt(chat, replied.message_id)) {
+      await send('این مرحله لغو شده است. عملیات را از منوی اصلی دوباره آغاز کنید.');
+      return reply({ ok: true });
+    }
     if (await adminBotMessage(chat,text,replied?.text)) return reply({ok:true});
     if (!isAdmin && rights.includes('broadcast') && (text===announcementLabel || command==='/announce')) {
       await openAnnouncement(chat);return reply({ok:true});

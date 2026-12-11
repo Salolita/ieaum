@@ -3,6 +3,7 @@ import {
   AuthAccountExists, internalEmail, limit, PortalError, query, rpc, setting, supabase, uuidPattern, verifyPassword, write,
 } from './portal-store.js';
 import { panelButton, telegram, TelegramDeliveryError } from './telegram-delivery.js';
+import { managementOwner } from './presence.js';
 
 type AccountRole = 'student' | 'teacher';
 
@@ -87,13 +88,13 @@ export const reviewStatusText = {
   rejected: 'درخواست حساب لغو شد. برای پیگیری با مدیر گروه تماس بگیرید.',
 };
 
-function reviewText(account: AccountRequest) {
+function reviewText(account: AccountRequest, includeNumbers: boolean) {
   const teacher = account.role === 'teacher';
-  const detail = teacher ? `نام درس: ${account.course_name}` : `شمارهٔ دانشجویی: ${account.student_number}`;
-  return `درخواست حساب ${teacher ? 'استاد' : 'دانشجو'}\nنام: ${account.first_name}\nنام خانوادگی: ${account.last_name}\n${detail}`;
+  const detail = teacher ? `نام درس: ${account.course_name}` : includeNumbers ? `شمارهٔ دانشجویی: ${account.student_number}` : '';
+  return [`درخواست حساب ${teacher ? 'استاد' : 'دانشجو'}`, `نام: ${account.first_name}`, `نام خانوادگی: ${account.last_name}`, detail].filter(Boolean).join('\n');
 }
 function sendReview(chat: string, account: AccountRequest) {
-  return telegram('sendMessage', { chat_id: chat, text: reviewText(account), protect_content: chat === membershipReviewer, reply_markup: { inline_keyboard: [[
+  return telegram('sendMessage', { chat_id: chat, text: reviewText(account, chat === managementOwner().telegram), protect_content: chat === membershipReviewer, reply_markup: { inline_keyboard: [[
     { text: 'تأیید', callback_data: `approve:${account.id}` },
     { text: chat === membershipReviewer ? 'رد و حذف درخواست' : 'لغو و حذف درخواست', callback_data: `reject:${account.id}` },
   ]] } });
@@ -144,7 +145,7 @@ export interface ReviewCallback {
   id?: string;
   from?: { id?: number };
   data?: string;
-  message?: { message_id?: number; chat?: { id?: number; type?: string } };
+  message?: { message_id?: number; text?: string; chat?: { id?: number; type?: string } };
 }
 export async function decideReview(callback: ReviewCallback) {
   if (typeof callback.id !== 'string') return;
@@ -163,7 +164,7 @@ export async function decideReview(callback: ReviewCallback) {
     answer(status),
     telegram('editMessageText', {
       chat_id: chat.id, message_id: callback.message?.message_id,
-      text: account ? `${reviewText(account)}\n\n${status}` : status, reply_markup: { inline_keyboard: [] },
+      text: account ? `${reviewText(account, String(chat.id) === managementOwner().telegram)}\n\n${status}` : status, reply_markup: { inline_keyboard: [] },
     }),
   ]);
 }

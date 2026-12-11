@@ -22,6 +22,7 @@ import { talentChatPrefix, talentTitle } from "../talent/catalog.js";
 import { handleTalentReply, openTalent, openTalentChat, talentCallback } from "./talent-bot.js";
 import { serviceAccessLabel, setServiceAccessPreference, showServiceAccessMenu } from "./service-access-notices.js";
 import { jetonBotCallback, jetonBotReply, openJetonBotMenu } from "./manual-jetons.js";
+import { cancelBotPrompt, cancelledBotPrompt, clearBotAccountList, isBotCancel, isBotWorkflow, isNativeCancel, validBotMessageId } from "./bot-cancel.js";
 const labels = {
   home: "\u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644",
   solver: "\u0646\u0627\u0645\u0631\u0627\u0644\u0628",
@@ -83,6 +84,9 @@ async function refreshPortalMenu(chat, hasAccount) {
     reply_markup: keyboard(chat, hasAccount, await botGrants(chat))
   });
 }
+async function returnToMenu(chat) {
+  await refreshPortalMenu(chat, Boolean(await accountForChat(chat)));
+}
 async function telegramWebhook(request) {
   if (!equalSecret(request.headers.get("x-telegram-bot-api-secret-token") ?? "", setting("TELEGRAM_WEBHOOK_SECRET"))) {
     throw new PortalError(403, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
@@ -100,6 +104,41 @@ async function telegramWebhook(request) {
   if (update.callback_query) {
     const callback = update.callback_query;
     const channel = callback.message?.chat;
+    const data = callback.data;
+    if (channel?.type === "private" && channel.id === callback.from?.id && typeof callback.id === "string" && typeof data === "string") {
+      const chat2 = String(channel.id);
+      const messageId = callback.message?.message_id;
+      if (isBotCancel(data) || isNativeCancel(data)) {
+        await limit("bot-cancel:" + chat2, 25);
+        const promptId = data.startsWith("bot:cancel:") ? Number(data.slice("bot:cancel:".length)) : messageId;
+        if (isBotCancel(data) && validBotMessageId(promptId) && validBotMessageId(messageId) && promptId <= messageId) {
+          await cancelBotPrompt(chat2, promptId);
+        }
+        if (data.startsWith("acct:")) {
+          await handleAccountCallback(callback, refreshPortalMenu, sendReset);
+          await clearBotAccountList(chat2);
+        } else if (data.startsWith("announce-")) {
+          await decideAnnouncement(callback);
+        } else {
+          if (data === "bot:cancel" && callback.message?.text?.startsWith("\u0628\u0631\u0627\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628\u060C \u0634\u0645\u0627\u0631\u0647\u0654 \u0631\u062F\u06CC\u0641")) await clearBotAccountList(chat2);
+          await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "\u0644\u063A\u0648 \u0634\u062F." }).catch(() => {
+          });
+          if (validBotMessageId(messageId)) await telegram("editMessageReplyMarkup", {
+            chat_id: chat2,
+            message_id: messageId,
+            reply_markup: { inline_keyboard: [] }
+          }).catch(() => {
+          });
+        }
+        await returnToMenu(chat2);
+        return reply({ ok: true });
+      }
+      if (isBotWorkflow(data) && await cancelledBotPrompt(chat2, messageId)) {
+        await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "\u0627\u06CC\u0646 \u0639\u0645\u0644\u06CC\u0627\u062A \u0644\u063A\u0648 \u0634\u062F\u0647 \u0627\u0633\u062A." }).catch(() => {
+        });
+        return reply({ ok: true });
+      }
+    }
     if (typeof callback.data === "string" && callback.data.startsWith("rights:")) {
       await adminBotCallback(callback);
       return reply({ ok: true });
@@ -189,7 +228,18 @@ async function telegramWebhook(request) {
     }
     if (!text) return reply({ ok: true });
     await limit(`telegram:${chat}`, 25);
+    if (text === labels.back || text === "\u0644\u063A\u0648" || command === "/cancel") {
+      await cancelBotPrompt(chat, message.message_id);
+      if (can("accountEdit")) await clearBotAccountList(chat);
+      if (can("broadcast")) await announcementInput(chat, message.message_id, "/cancel");
+      await returnToMenu(chat);
+      return reply({ ok: true });
+    }
     if (!await requireMembership(chat, isAdmin || chat === ownerTelegram)) return reply({ ok: true });
+    if (replied && await cancelledBotPrompt(chat, replied.message_id)) {
+      await send("\u0627\u06CC\u0646 \u0645\u0631\u062D\u0644\u0647 \u0644\u063A\u0648 \u0634\u062F\u0647 \u0627\u0633\u062A. \u0639\u0645\u0644\u06CC\u0627\u062A \u0631\u0627 \u0627\u0632 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC \u062F\u0648\u0628\u0627\u0631\u0647 \u0622\u063A\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
+      return reply({ ok: true });
+    }
     if (await adminBotMessage(chat, text, replied?.text)) return reply({ ok: true });
     if (!isAdmin && rights.includes("broadcast") && (text === announcementLabel || command === "/announce")) {
       await openAnnouncement(chat);

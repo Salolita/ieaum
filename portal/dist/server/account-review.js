@@ -13,6 +13,7 @@ import {
   write
 } from "./portal-store.js";
 import { panelButton, telegram, TelegramDeliveryError } from "./telegram-delivery.js";
+import { managementOwner } from "./presence.js";
 const membershipReviewer = "8592192595";
 const admins = () => [...new Set(setting("TELEGRAM_ADMIN_IDS").split(",").map((id) => id.trim()).filter((id) => /^[1-9]\d{0,15}$/.test(id) && id !== membershipReviewer))];
 const requestFields = "id,role,first_name,last_name,student_number,course_name,telegram_id";
@@ -85,16 +86,13 @@ const reviewStatusText = {
   pending: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062B\u0628\u062A\u200C\u0646\u0627\u0645 \u0634\u0645\u0627 \u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 \u062A\u0623\u06CC\u06CC\u062F \u0645\u062F\u06CC\u0631 \u0627\u0633\u062A.",
   rejected: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062D\u0633\u0627\u0628 \u0644\u063A\u0648 \u0634\u062F. \u0628\u0631\u0627\u06CC \u067E\u06CC\u06AF\u06CC\u0631\u06CC \u0628\u0627 \u0645\u062F\u06CC\u0631 \u06AF\u0631\u0648\u0647 \u062A\u0645\u0627\u0633 \u0628\u06AF\u06CC\u0631\u06CC\u062F."
 };
-function reviewText(account) {
+function reviewText(account, includeNumbers) {
   const teacher = account.role === "teacher";
-  const detail = teacher ? `\u0646\u0627\u0645 \u062F\u0631\u0633: ${account.course_name}` : `\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC: ${account.student_number}`;
-  return `\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062D\u0633\u0627\u0628 ${teacher ? "\u0627\u0633\u062A\u0627\u062F" : "\u062F\u0627\u0646\u0634\u062C\u0648"}
-\u0646\u0627\u0645: ${account.first_name}
-\u0646\u0627\u0645 \u062E\u0627\u0646\u0648\u0627\u062F\u06AF\u06CC: ${account.last_name}
-${detail}`;
+  const detail = teacher ? `\u0646\u0627\u0645 \u062F\u0631\u0633: ${account.course_name}` : includeNumbers ? `\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC: ${account.student_number}` : "";
+  return [`\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062D\u0633\u0627\u0628 ${teacher ? "\u0627\u0633\u062A\u0627\u062F" : "\u062F\u0627\u0646\u0634\u062C\u0648"}`, `\u0646\u0627\u0645: ${account.first_name}`, `\u0646\u0627\u0645 \u062E\u0627\u0646\u0648\u0627\u062F\u06AF\u06CC: ${account.last_name}`, detail].filter(Boolean).join("\n");
 }
 function sendReview(chat, account) {
-  return telegram("sendMessage", { chat_id: chat, text: reviewText(account), protect_content: chat === membershipReviewer, reply_markup: { inline_keyboard: [[
+  return telegram("sendMessage", { chat_id: chat, text: reviewText(account, chat === managementOwner().telegram), protect_content: chat === membershipReviewer, reply_markup: { inline_keyboard: [[
     { text: "\u062A\u0623\u06CC\u06CC\u062F", callback_data: `approve:${account.id}` },
     { text: chat === membershipReviewer ? "\u0631\u062F \u0648 \u062D\u0630\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A" : "\u0644\u063A\u0648 \u0648 \u062D\u0630\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A", callback_data: `reject:${account.id}` }
   ]] } });
@@ -162,7 +160,7 @@ async function decideReview(callback) {
     telegram("editMessageText", {
       chat_id: chat.id,
       message_id: callback.message?.message_id,
-      text: account ? `${reviewText(account)}
+      text: account ? `${reviewText(account, String(chat.id) === managementOwner().telegram)}
 
 ${status}` : status,
       reply_markup: { inline_keyboard: [] }
