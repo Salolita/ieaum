@@ -2,7 +2,8 @@ import { siteAllowed } from './admin-grants.js';
 import { field, limit, PortalError, query, rpc, studentNumber, uuidPattern, write, type Profile } from './portal-store.js';
 import { admins } from './account-review.js';
 import { ownerAccount, recordDeparture } from './presence.js';
-import { telegram } from './telegram-delivery.js';
+import { telegram, TelegramDeliveryError } from './telegram-delivery.js';
+import { csvText } from '../client/utils/csv.js';
 import { endOfQuizDate, formatQuizTime, quizDate } from '../client/utils/quiz-time.js';
 import { quizMaxScore, quizQuestionLimit, validQuizPoints, type QuizQuestion } from '../quiz-questions.js';
 import { generateQuizQuestions } from './quiz-ai.js';
@@ -13,10 +14,11 @@ interface Quiz {
   portal_profiles?: { first_name: string; last_name: string };
   quiz_version?: string;
   notify_telegram?: boolean;
+  results_confirmed_at?: string | null;
 }
 interface Student { username: string; first_name: string; last_name: string; student_number?: string | null; telegram_id?: string | null; id?: string }
 interface StudentGroup { id: string; name: string; student_ids: string[] }
-interface Submission { student_id: string; quiz_id: string; answers: (number | string)[]; score: number; submitted_at: string; written_scores: number[] | null }
+interface Submission { student_id: string; quiz_id: string; answers: (number | string)[]; score: number; submitted_at: string; written_scores: number[] | null; archived_choice_points?: (number | null)[] | null }
 const quizFields = 'id,title,published,content,audience,course_name,deadline_at,duration_minutes,quiz_version';
 
 const usernamePattern = /^[a-z0-9_][a-z0-9_.-]{2,31}$/;
@@ -25,6 +27,9 @@ const writtenQuestions = (questions: QuizQuestion[]) => questions.flatMap((q, in
 const studentQuestions = (questions: QuizQuestion[]) => questions.map(({ prompt, options, type, points }) =>
   ({ prompt, options, ...(type ? { type } : {}), ...(points !== undefined ? { points } : {}) }));
 const pointsAsInteger = (value: number) => Math.round(value * 100);
+const retention = 72 * 60 * 60 * 1000;
+const reviewExpires = (quiz: Pick<Quiz,'deadline_at'>) => quiz.deadline_at
+  ? Date.parse(quiz.deadline_at) + retention : null;
 const choiceScore = (questions: QuizQuestion[], answers: (number | string)[]) => questions.reduce((sum, question, index) =>
   sum + (question.type !== 'written' && question.correct === answers[index] ? pointsAsInteger(question.points ?? 1) : 0), 0);
 
@@ -67,7 +72,7 @@ async function activeStudents(usernames: string[], extra: '' | ',telegram_id' | 
   });
 }
 
-async function validateAudience(raw: string, includeIds = false) {
+export async function validateAudience(raw: string, includeIds = false) {
   const audience = [...new Set(raw.toLowerCase().split(/[\s,،]+/).filter(Boolean))];
   if (audience.length < 1 || audience.length > 100 || audience.some(name => !usernamePattern.test(name))) {
     throw new PortalError(422, 'نام کاربری ۱ تا ۱۰۰ دانشجو را وارد کنید.');
@@ -79,7 +84,7 @@ async function validateAudience(raw: string, includeIds = false) {
   return { audience, students };
 }
 
-async function studentGroups(action: string, body: Record<string, unknown>, ownerId: string) {
+export async function studentGroups(action: string, body: Record<string, unknown>, ownerId: string) {
   const table = 'portal_quiz_student_groups';
   const owner = { owner_id: 'eq.' + ownerId };
   if (action === 'quiz:groups') {
@@ -111,9 +116,35 @@ async function studentGroups(action: string, body: Record<string, unknown>, owne
   return { group };
 }
 
+async function quizNotice(audience: string[], makeText: (username: string) => string, link: {text: string; url: string}, protectContent = false) {
+  const students = new Map((await activeStudents(audience, ',telegram_id')).map(student => [student.username, student]));
+  const failures: { username: string; name?: string; reason: string }[] = [];
+  const contacts = audience.flatMap(username => {
+    const student = students.get(username);
+    if (student?.telegram_id) return [student];
+    failures.push({username, reason:student ? 'حساب به ربات وصل نیست.' : 'حساب دانشجویی دیگر فعال نیست.'});
+    return [];
+  });
+  let sent = 0;
+  for (let index = 0; index < contacts.length; index += 25) {
+    if (index) await new Promise(resolve => setTimeout(resolve, 1050));
+    await Promise.all(contacts.slice(index, index + 25).map(async student => {
+      try {
+        await telegram('sendMessage', {chat_id:student.telegram_id, text:makeText(student.username), ...(protectContent ? {protect_content:true} : {}), reply_markup:{inline_keyboard:[[link]]}});
+        sent++;
+      } catch (error) {
+        const code = error instanceof TelegramDeliveryError ? error.status : 0;
+        failures.push({username:student.username,name:`${student.first_name} ${student.last_name}`,reason:
+          code === 403 ? 'کاربر ربات را مسدود کرده یا گفت‌وگو در دسترس نیست.' : code === 400 ? 'گفت‌وگو پیدا نشد. دانشجو باید ربات را باز کند.'
+            : code === 429 ? 'تلگرام به سقف درخواست‌ها رسیده است.' : 'ارتباط با تلگرام برقرار نشد یا نتیجهٔ ارسال مشخص نیست.'});
+      }
+    }));
+  }
+  return { sent, unlinked: students.size - contacts.length, failed: contacts.length - sent, inactive: audience.length - students.size,
+    failures: failures.sort((a,b) => a.username.localeCompare(b.username)) };
+}
+
 async function publishedNotice(quiz: Quiz, teacher: Profile) {
-  const students = await activeStudents(quiz.audience, ',telegram_id');
-  const contacts = students.flatMap((student) => student.telegram_id ? [student.telegram_id] : []);
   const course = quiz.course_name || teacher.course_name || 'نامرالب';
   const dueDate = quiz.deadline_at && new Date(Date.parse(quiz.deadline_at) - 1000);
   const deadline = dueDate ? quizDate(dueDate) === quizDate() ? 'پایان امروز به وقت تهران'
@@ -124,16 +155,53 @@ async function publishedNotice(quiz: Quiz, teacher: Profile) {
     `درس «${course}» · تعداد سؤال‌ها: ${quiz.content.length.toLocaleString('fa-IR')}`,
     quiz.duration_minutes ? `پس از شروع، ${quiz.duration_minutes.toLocaleString('fa-IR')} دقیقه برای پاسخ‌گویی دارید، تا سقف مهلت آزمون.` : '',
   ].filter(Boolean).join('\n');
-  const reply_markup = { inline_keyboard: [[{text:'ورود به آزمون', url:'https://ieaum.ir/panel/?quiz=' + quiz.id + '#quiz-' + quiz.id}]] };
-  let sent = 0;
-  // Batches fit Telegram's global send limit and avoid bursts from one publish.
-  for (let index = 0; index < contacts.length; index += 25) {
-    if (index) await new Promise((resolve) => setTimeout(resolve, 1050));
-    const deliveries = await Promise.allSettled(contacts.slice(index, index + 25).map((chat_id) =>
-      telegram('sendMessage', { chat_id, text, reply_markup })));
-    sent += deliveries.filter(({ status }) => status === 'fulfilled').length;
-  }
-  return { sent, unlinked: students.length - contacts.length, failed: contacts.length - sent, inactive: quiz.audience.length - students.length };
+  return quizNotice(quiz.audience, () => text, {text:'ورود به آزمون',url:'https://ieaum.ir/panel/?quiz=' + quiz.id + '#quiz-' + quiz.id});
+}
+
+async function saveQuizDelivery(quiz: Quiz, kind: 'invitation_delivery' | 'result_delivery', work: Promise<Awaited<ReturnType<typeof quizNotice>>>) {
+  const delivery = await work.catch(() => null);
+  await write('portal_quizzes', 'PATCH', {[kind]:delivery ?? { unavailable:true }}, {id:'eq.' + quiz.id, quiz_version:'eq.' + quiz.quiz_version});
+  return delivery;
+}
+
+function questionMarks(quiz: Quiz, row: Submission) {
+  let written = 0;
+  return quiz.content.map((question,index) => question.type === 'written'
+    ? (row.written_scores?.[written++] ?? null)
+    : (row.archived_choice_points?.[index] ?? (question.correct === row.answers[index] ? pointsAsInteger(question.points ?? 1) : 0)));
+}
+
+async function roster(quiz: Quiz, select: string, includeNumbers = false) {
+  if (!quiz.audience.length) return [];
+  const [students, submissions] = await Promise.all([
+    query<Student[]>('portal_profiles', {
+      username:`in.(${quiz.audience.map(name => `"${name}"`).join(',')})`, role:'eq.student',
+      select:'id,username,first_name,last_name' + (includeNumbers ? ',student_number' : ''),
+    }),
+    query<Submission[]>('portal_submissions', {quiz_id:'eq.' + quiz.id, select, limit:'100'}),
+  ]);
+  const byUsername = new Map(students.map(student => [student.username,student]));
+  const byId = new Map(submissions.map(row => [row.student_id,row]));
+  return quiz.audience.map(username => {
+    const student = byUsername.get(username);
+    return {username,student,submission:student ? byId.get(student.id!) : undefined};
+  });
+}
+
+export async function searchQuizStudents(body: Record<string, unknown>, canSeeNumber: boolean) {
+  const term = studentNumber(field(body, 'search')).toLowerCase().replace(/\s+/gu, ' ');
+  if (term.length > 80 || /[^\p{L}\p{M}\p{N} ._\u200c-]/u.test(term)) return { students: [], more: false };
+  const offset = Number(body.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new PortalError(422, 'صفحهٔ فهرست معتبر نیست.');
+  const filters = term.split(' ').filter(Boolean).map(part => {
+    const match = `ilike.*${part.replaceAll('_', '\\_')}*`;
+    return `or(username.${match},first_name.${match},last_name.${match}${canSeeNumber ? ',student_number.' + match : ''})`;
+  });
+  const students = await query<Student[]>('portal_profiles', {
+    role: 'eq.student', active: 'eq.true', select: 'username,first_name,last_name' + (canSeeNumber ? ',student_number' : ''), order: 'username.asc',
+    ...(filters.length ? { and: `(${filters.join(',')})` } : {}), limit: '31', offset: String(offset),
+  });
+  return { students: students.slice(0, 30), more: students.length > 30 };
 }
 
 export const quizManager = (profile: Profile | null) =>
@@ -186,23 +254,7 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
     if (!teacher) throw new PortalError(403, 'گروه‌های دانشجویی در پنل استاد در دسترس‌اند.');
     return studentGroups(action, body, profile.id);
   }
-  if (action === 'quiz:students' && teacher) {
-    const term = studentNumber(field(body, 'search')).toLowerCase().replace(/\s+/gu, ' ');
-    // PostgREST treats punctuation in an OR filter as syntax.
-    if (term.length > 80 || /[^\p{L}\p{M}\p{N} ._\u200c-]/u.test(term)) return { students: [], more: false };
-    const offset = Number(body.offset ?? 0);
-    if (!Number.isSafeInteger(offset) || offset < 0) throw new PortalError(422, 'صفحهٔ فهرست معتبر نیست.');
-    const filters = term.split(' ').filter(Boolean).map(part => {
-      const match = `ilike.*${part.replaceAll('_', '\\_')}*`;
-      return `or(username.${match},first_name.${match},last_name.${match}${canSeeNumber ? ',student_number.' + match : ''})`;
-    });
-    const students = await query<Student[]>('portal_profiles', {
-      role: 'eq.student', active: 'eq.true', select: 'username,first_name,last_name' + (canSeeNumber ? ',student_number' : ''), order: 'username.asc',
-      ...(filters.length ? { and: `(${filters.join(',')})` } : {}),
-      limit: '31', offset: String(offset),
-    });
-    return { students: students.slice(0, 30), more: students.length > 30 };
-  }
+  if (action === 'quiz:students' && teacher) return searchQuizStudents(body, canSeeNumber);
   if (action === 'quiz:student-lookup' && teacher) {
     const username = field(body, 'username').trim().toLowerCase();
     if (!usernamePattern.test(username)) throw new PortalError(422, 'نام کاربری دقیق دانشجو را وارد کنید.');
@@ -214,7 +266,7 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
     const offset = manager ? Number(body.offset ?? 0) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5000) throw new PortalError(422, 'صفحهٔ آزمون‌ها معتبر نیست.');
     const quizzes = await query<Quiz[]>('portal_quizzes', {
-      ...(teacher ? own : visible), select: quizFields + (teacher ? ',notify_telegram' : '') +
+      ...(teacher ? own : visible), select: quizFields + ',results_confirmed_at' + (teacher ? ',notify_telegram,invitation_delivery,result_delivery' : '') +
         (manager ? ',portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)' : ''),
       order: manager ? 'created_at.desc,id.desc' : 'created_at.desc', limit: manager ? '51' : '50',
       ...(offset ? { offset: String(offset) } : {}),
@@ -222,7 +274,7 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
     if (teacher) return { quizzes: quizzes.slice(0, 50), results: [], courseName: profile.course_name ?? '', ...(manager ? { more: quizzes.length > 50 && offset < 5000 } : {}) };
     const requested = field(body, 'quiz');
     if (uuidPattern.test(requested) && !quizzes.some(quiz => quiz.id === requested)) {
-      const [linked] = await query<Quiz[]>('portal_quizzes', {id:'eq.' + requested, ...visible, select:quizFields, limit:'1'});
+      const [linked] = await query<Quiz[]>('portal_quizzes', {id:'eq.' + requested, ...visible, select:quizFields + ',results_confirmed_at', limit:'1'});
       if (linked) quizzes.unshift(linked);
     }
     const byId = new Map(quizzes.map(quiz => [quiz.id, quiz.content]));
@@ -240,7 +292,7 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
       const expiresAt = starts.find((start) => start.quiz_id === quiz.id)?.expires_at ?? null;
       const available = (!quiz.deadline_at || Date.parse(quiz.deadline_at) > now)
         && (!quiz.duration_minutes || (expiresAt && Date.parse(expiresAt) > now));
-      return { ...quiz, expiresAt, questionCount: content.length,
+      return { ...quiz, expiresAt, reviewExpiresAt:reviewExpires(quiz), questionCount: content.length,
         maxScore: quizMaxScore(content), content: available ? studentQuestions(content) : [] };
     }), results, serverNow: now };
   }
@@ -286,7 +338,7 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
   const id = field(body, 'id');
   if (!uuidPattern.test(id)) throw new PortalError(422, 'آزمون معتبر نیست.');
   const [quiz] = await query<Quiz[]>('portal_quizzes', {
-    id: `eq.${id}`, ...(teacher ? own : visible), select: quizFields + (teacher ? ',notify_telegram' : ''),
+    id: `eq.${id}`, ...(teacher ? own : visible), select: quizFields + ',results_confirmed_at' + (teacher ? ',notify_telegram' : ''),
   });
   if (!quiz) throw new PortalError(404, 'آزمون در دسترس نیست.');
   if (!teacher && (action === 'quiz:start' || action === 'quiz:submit') &&
@@ -305,12 +357,12 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
     const author = manager && published.owner_id && published.owner_id !== profile.id
       ? (await query<Profile[]>('portal_profiles', { id: 'eq.' + published.owner_id, select: 'first_name,last_name,course_name', limit: '1' }).catch(() => []))[0] ?? profile
       : profile;
-    return { ok: true, delivery: await publishedNotice(published, author).catch(() => null) };
+    return { ok: true, delivery: await saveQuizDelivery(published,'invitation_delivery',publishedNotice(published,author)) };
   }
-  if (manager && action === 'quiz:close') {
+  if (teacher && action === 'quiz:close') {
     const now = new Date().toISOString();
     const closed = await write<{ id: string }[]>('portal_quizzes', 'PATCH', { deadline_at: now }, {
-      id: 'eq.' + id, published: 'eq.true', or: `(deadline_at.is.null,deadline_at.gt.${now})`, select: 'id',
+      id: 'eq.' + id, ...own, published: 'eq.true', or: `(deadline_at.is.null,deadline_at.gt.${now})`, select: 'id',
     });
     if (!closed.length) throw new PortalError(409, 'این آزمون دیگر باز نیست.');
     return { ok: true };
@@ -332,17 +384,71 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
     if (!expiresAt || Date.parse(expiresAt) <= serverNow) throw new PortalError(409, 'آزمون بسته است یا مهلت پاسخ‌گویی تمام شده است.');
     return { expiresAt, serverNow, content: studentQuestions(quiz.content) };
   }
+  if (action === 'quiz:report' && !teacher) {
+    const expires = reviewExpires(quiz);
+    if (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) throw new PortalError(409,'کارنامهٔ سؤال‌ها پس از پایان پاسخ‌گویی باز می‌شود.');
+    if (!expires || expires <= Date.now()) throw new PortalError(410,'مهلت سه‌روزهٔ مشاهدهٔ پاسخ‌ها تمام شده است.');
+    const [submission] = await query<Submission[]>('portal_submissions', {quiz_id:'eq.' + id,student_id:'eq.' + profile.id,
+      select:'answers,score,written_scores,archived_choice_points',limit:'1'});
+    if (!submission || submission.archived_choice_points) throw new PortalError(404,'پاسخ شما برای این آزمون در دسترس نیست.');
+    const marks = questionMarks(quiz,submission);
+    return {questions:quiz.content.map((question,index) => {
+      const answer = submission.answers[index];
+      const points = marks[index];
+      return {prompt:question.prompt,type:question.type ?? 'choice',points:points === null ? null : points/100,max:question.points ?? 1,
+        ...(question.type === 'written' ? {answer,correctAnswer:question.modelAnswer} :
+          {answer:typeof answer === 'number' ? question.options[answer] : '',correctAnswer:question.options[question.correct!],correct:answer === question.correct})};
+    })};
+  }
   if (action === 'quiz:results' && teacher) {
+    const rows = await roster(quiz,'student_id,score,submitted_at,written_scores');
+    return {confirmedAt:quiz.results_confirmed_at,canExport:canSeeNumber,results:rows.map(({username,student,submission}) => ({ username,
+      portal_profiles:{first_name:student?.first_name ?? username,last_name:student?.last_name ?? ''},
+      submitted_at:submission?.submitted_at ?? null, ...(submission ? gradeSummary(quiz.content,submission.score,submission.written_scores ?? null) : {}),
+    }))};
+  }
+  if (action === 'quiz:csv' && teacher) {
+    if (!canSeeNumber) throw new PortalError(403,'خروجی شامل شمارهٔ دانشجویی فقط در دسترس استاد یا مالک سامانه است.');
+    const rows = await roster(quiz,'student_id,score,submitted_at,answers,written_scores,archived_choice_points',true);
+    const headings = quiz.content.flatMap((_,i) => [`سؤال ${i + 1}`,`نوع سؤال ${i + 1}`,`بارم کسب‌شدهٔ سؤال ${i + 1}`]);
+    return {csv:csvText([['ردیف','نام و نام خانوادگی','شماره دانشجویی','وضعیت','نمره','از',...headings], ...rows.map(({username,student,submission},i) => {
+      const marks = submission && questionMarks(quiz,submission);
+      const grade = submission && gradeSummary(quiz.content,submission.score,submission.written_scores ?? null);
+      return [i+1,student ? `${student.first_name} ${student.last_name}` : username,student?.student_number ?? '',
+        !submission ? 'شرکت نکرده' : grade?.pending ? 'در انتظار تصحیح' : 'پاسخ ثبت شده',grade?.score ?? '',quizMaxScore(quiz.content),
+        ...quiz.content.flatMap((question,index) => [question.prompt,question.type === 'written' ? 'تشریحی' : 'تستی',
+          marks?.[index] == null ? '' : marks[index]! / 100])];
+    })])};
+  }
+  if (action === 'quiz:finalize' && teacher) {
+    const state = await rpc<string>('portal_confirm_quiz_results',{p_quiz:id,p_version:quiz.quiz_version});
+    if (state === 'open') throw new PortalError(409,'ابتدا پاسخ‌گویی به آزمون را پایان دهید.');
+    if (state === 'pending') throw new PortalError(409,'ابتدا پاسخ‌های تشریحی همهٔ دانشجویان شرکت‌کننده را تصحیح کنید.');
+    if (state !== 'new') return {alreadyConfirmed:true};
+    const messages = roster(quiz,'student_id,score,submitted_at,written_scores').then(rows => {
+      const scores = new Map(rows.flatMap(({username,submission}) => submission
+        ? [[username,gradeSummary(quiz.content,submission.score,submission.written_scores ?? null)] as const] : []));
+      return quizNotice([...scores.keys()], username => {
+        const score = scores.get(username)!;
+        return `نمرهٔ نهایی آزمون «${quiz.title}»\n${score.score.toLocaleString('fa-IR')} از ${score.maxScore.toLocaleString('fa-IR')}`;
+      }, {text:'کارنامه آزمون‌های من',url:'https://ieaum.ir/panel/?report=1&quiz=' + id},true);
+    });
+    const delivery = await saveQuizDelivery(quiz,'result_delivery',messages);
+    return {confirmed:true,delivery};
+  }
+  if (action === 'quiz:grading' && teacher) {
     const written = writtenQuestions(quiz.content);
     const identity = 'first_name,last_name' + (canSeeNumber ? ',student_number' : '');
+    const expires = reviewExpires(quiz);
+    const expired = expires !== null && expires <= Date.now();
     const rows = await query<(Submission & { portal_profiles: Pick<Student,'first_name'|'last_name'|'student_number'> })[]>('portal_submissions', {
-      quiz_id: `eq.${id}`, select: 'score,submitted_at,student_id,written_scores' + (written.length ? ',answers' : '') +
+      quiz_id: `eq.${id}`, select: 'score,submitted_at,student_id,written_scores' + (written.length && !expired ? ',answers' : '') +
         ',portal_profiles(' + identity + ')', order: 'submitted_at.desc', limit: '100',
     });
-    return { results: rows.map(row => ({ submitted_at: row.submitted_at, portal_profiles: row.portal_profiles,
+    return { confirmedAt:quiz.results_confirmed_at, results: rows.map(row => ({ submitted_at: row.submitted_at, portal_profiles: row.portal_profiles,
       ...gradeSummary(quiz.content, row.score, row.written_scores ?? null),
       ...(written.length ? { studentId: row.student_id, written: written.map((question, index) => ({
-        prompt: question.prompt, modelAnswer: question.modelAnswer, answer: row.answers[question.index],
+        prompt: question.prompt, modelAnswer: question.modelAnswer, answer: expired ? undefined : row.answers[question.index], expired,
         points: question.points ?? 1, grade: row.written_scores ? row.written_scores[index] / 100 : undefined,
       })) } : {}),
     })) };
@@ -356,16 +462,16 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
       throw new PortalError(422, 'نمرهٔ همهٔ پاسخ‌های تشریحی را بین صفر و بارم همان سؤال وارد کنید.');
     }
     const scope = { quiz_id: 'eq.' + id, student_id: 'eq.' + student };
-    const [submission] = await query<Submission[]>('portal_submissions', { ...scope, select: 'answers,score,written_scores,submitted_at', limit: '1' });
+    const [submission] = await query<Submission[]>('portal_submissions', { ...scope, select: 'answers,score,written_scores,submitted_at,archived_choice_points', limit: '1' });
     if (!submission || !quiz.published) throw new PortalError(404, 'پاسخ آزمون در دسترس نیست.');
     const manual = grades.map(pointsAsInteger);
     const previous = submission.written_scores ?? null;
-    const score = choiceScore(quiz.content, submission.answers) + manual.reduce((sum, value) => sum + value, 0);
-    const [saved] = await write<Submission[]>('portal_submissions', 'PATCH', { score, written_scores: manual }, {
-      ...scope, submitted_at: 'eq.' + submission.submitted_at, written_scores: previous ? 'eq.' + JSON.stringify(previous) : 'is.null', select: 'score',
-    });
+    const choices = submission.archived_choice_points?.reduce<number>((sum,value) => sum + (value ?? 0),0) ?? choiceScore(quiz.content,submission.answers);
+    const score = choices + manual.reduce((sum, value) => sum + value, 0);
+    const saved = await rpc<boolean>('portal_save_quiz_grades',{p_quiz:id,p_version:quiz.quiz_version,p_student:student,
+      p_submitted:submission.submitted_at,p_previous:previous,p_grades:manual,p_score:score});
     if (!saved) throw new PortalError(409, 'نتیجهٔ آزمون تغییر کرده است. فهرست را دوباره دریافت کنید.');
-    return { ok: true, ...gradeSummary(quiz.content, saved.score, manual) };
+    return { ok: true, ...gradeSummary(quiz.content, score, manual) };
   }
   if (action === 'quiz:submit' && !teacher) {
     const answers = body.answers as (number | string)[];

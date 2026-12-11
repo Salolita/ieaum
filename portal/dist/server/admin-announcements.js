@@ -196,7 +196,7 @@ async function deliverQueuedAnnouncements() {
     const summary = delivered + failed ? `\u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u067E\u0627\u06CC\u0627\u0646 \u06CC\u0627\u0641\u062A.
 \u0627\u0631\u0633\u0627\u0644 \u0645\u0648\u0641\u0642: ${delivered.toLocaleString("fa-IR")}
 \u0627\u0631\u0633\u0627\u0644 \u0646\u0627\u0645\u0648\u0641\u0642: ${failed.toLocaleString("fa-IR")}` : "\u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u06AF\u0631\u0648\u0647 \u06AF\u06CC\u0631\u0646\u062F\u0647\u200C\u0627\u06CC \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.";
-    await editAnnouncement(admin_telegram_id, message_id, summary, statusButtons(announcement_id)).catch(() => {
+    if (message_id) await editAnnouncement(admin_telegram_id, message_id, summary, statusButtons(announcement_id)).catch(() => {
     });
     await write("portal_announcement_deliveries", "DELETE", void 0, { announcement_id: `eq.${announcement_id}` });
   }));

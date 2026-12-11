@@ -30,7 +30,7 @@ try {
   for (const role of ['student','teacher','detached','inactive']) {
     assert.equal((await invoke(role)).status,403);
     for (const action of ['accounts','andaz:report','comment:delete','health','dashboard:entered','usage','jetons:recipients','jetons:grant',
-      'jetons:debit','talent:topic-add','overview:activities','presentation:participants','presentation:attendance','usage:time']) {
+      'jetons:debit','talent:topic-add','overview:activities','presentation:participants','presentation:attendance','usage:time','announcement:students','announcement:queue','announcement:status']) {
       assert.equal((await invoke(role,{action,format:'passed'},origin,true)).status,403);
     }
   }
@@ -132,7 +132,13 @@ try {
   assert.equal((await invoke('owner',update('site',actor,[],site.revision))).status,409);
   assert.equal((await invoke('student',{action:'presentations',page:1})).status,403);
   assert.equal((await invoke('student',{action:'comments',page:1})).status,200);
-  await ok(update('site',actor,[],revised.revision));
+  assert.equal((await invoke('student',{action:'announcement:groups'})).status,403);
+  const publisher=(await ok(update('site',actor,['telegram.broadcast'],revised.revision))).grant;
+  assert.equal((await invoke('student',{action:'announcement:groups'})).status,200);
+  assert.equal((await invoke('student',{action:'announcement:queue',id:fixtureIds.room,text:''})).status,422);
+  assert.equal((await invoke('student',{action:'comments',page:1})).status,403);
+  assert.equal(await botAllowed(chat,'broadcast'),false);
+  await ok(update('site',actor,[],publisher.revision));
   assert.equal((await invoke('student')).status,403);
   assert.equal(await botAllowed(chat,'delivery'),true);
   const pressRights = (sender:number,data:string)=>adminBotCallback({

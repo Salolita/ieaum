@@ -27,6 +27,7 @@ export declare const sitePermissions: {
     readonly telegram: 'وضعیت ربات و ارسال‌ها';
     readonly reports: 'گزارش‌ها و خروجی‌ها';
     readonly health: 'سلامت سرویس‌ها';
+    readonly 'telegram.broadcast': 'ارسال اطلاع‌رسانی به دانشجویان انتخابی';
     readonly 'legacy.rooms': 'مدیریت IEAUM · ارائه‌ها';
     readonly 'legacy.rooms.edit': 'مدیریت IEAUM · تغییر و حذف ارائه‌ها';
     readonly 'legacy.report': 'مدیریت IEAUM · گزارش خروج';

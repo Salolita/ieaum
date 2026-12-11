@@ -11,7 +11,7 @@ import * as data from "./control-center-data.js";
 import { loadHomeContent, saveHomeContent } from "./home-content.js";
 import { readNotesLink, storeNotesLink, validNotesLink } from "./notes-bot.js";
 import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, uuidPattern } from "./portal-store.js";
-import { controlCenterQuizAction, delegatedQuizDraftAction } from "./portal-quizzes.js";
+import { controlCenterQuizAction, delegatedQuizDraftAction, searchQuizStudents, studentGroups, validateAudience } from "./portal-quizzes.js";
 import { managementOwner } from "./presence.js";
 import { moderateComment } from "./site-comments.js";
 import { loadContactContent, saveContactContent } from "./site-contacts.js";
@@ -35,7 +35,10 @@ const quizActions = /* @__PURE__ */ new Set([
   "quiz:group-members",
   "quiz:group-save",
   "quiz:generate",
-  "quiz:grade"
+  "quiz:grade",
+  "quiz:grading",
+  "quiz:finalize",
+  "quiz:csv"
 ]);
 const requiredPermissions = {
   overview: "overview",
@@ -76,10 +79,15 @@ const requiredPermissions = {
   "telegram:channels": "telegram",
   "telegram:announcements": "telegram",
   "telegram:delivery": "telegram",
+  "announcement:students": "telegram.broadcast",
+  "announcement:groups": "telegram.broadcast",
+  "announcement:group-members": "telegram.broadcast",
+  "announcement:queue": "telegram.broadcast",
+  "announcement:status": "telegram.broadcast",
   "jetons:grant": "jetons.add",
   "jetons:debit": "jetons.remove"
 };
-const quizRead = /* @__PURE__ */ new Set(["quiz:list", "quiz:results", "quiz:students", "quiz:student-lookup", "quiz:groups", "quiz:group-members"]);
+const quizRead = /* @__PURE__ */ new Set(["quiz:list", "quiz:results", "quiz:students", "quiz:student-lookup", "quiz:groups", "quiz:group-members", "quiz:csv"]);
 function allowedAction(grants, action, body) {
   if (action === "jetons:recipients") return grants.some((right) => right.startsWith("jetons."));
   if (action === "health") return grants.includes("health") || body.service === "numeralab" && grants.includes("numeralab") || body.service === "live-code" && grants.includes("live-code");
@@ -149,6 +157,32 @@ async function perform(profile, body, owner, grants) {
     return reply(await controlCenterQuizAction(action, body, profile));
   }
   switch (action) {
+    case "announcement:students":
+      return reply(await searchQuizStudents(body, includeNumbers));
+    case "announcement:groups":
+      return reply(await studentGroups("quiz:groups", body, profile.id));
+    case "announcement:group-members":
+      return reply(await studentGroups("quiz:group-members", body, profile.id));
+    case "announcement:queue": {
+      const id = data.requireId(body);
+      const message = field(body, "text").trim();
+      if (!message || message.length > 3800) throw new PortalError(422, "\u067E\u06CC\u0627\u0645 \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F3\u06F8\u06F0\u06F0 \u0646\u0648\u06CC\u0633\u0647 \u0628\u0627\u0634\u062F.");
+      const { audience } = await validateAudience(field(body, "audience"));
+      await limit("selected-announcement:" + profile.id, 10);
+      const admin = profile.telegram_id || "site:" + profile.id;
+      const queued = await rpc("portal_queue_selected_announcement", { p_id: id, p_admin: admin, p_body: message, p_usernames: audience });
+      if (queued === null) {
+        const [status] = await rpc("portal_announcement_status", { p_admin: admin, p_id: id });
+        if (!status) throw new PortalError(409, "\u0627\u06CC\u0646 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0642\u0628\u0644\u0627\u064B \u062B\u0628\u062A \u0634\u062F\u0647 \u0627\u0633\u062A.");
+        return reply({ id, status });
+      }
+      return reply({ id, queued, unlinked: audience.length - queued });
+    }
+    case "announcement:status": {
+      const [status] = await rpc("portal_announcement_status", { p_admin: profile.telegram_id || "site:" + profile.id, p_id: data.requireId(body) });
+      if (!status) throw new PortalError(404, "\u0648\u0636\u0639\u06CC\u062A \u0627\u06CC\u0646 \u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+      return reply({ status });
+    }
     case "dashboard:entered":
       try {
         await limit("control-center-entry:" + profile.id, 12);

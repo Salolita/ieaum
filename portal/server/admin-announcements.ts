@@ -198,7 +198,7 @@ export async function deliverQueuedAnnouncements() {
     const summary = delivered + failed
       ? `اطلاع‌رسانی پایان یافت.\nارسال موفق: ${delivered.toLocaleString('fa-IR')}\nارسال ناموفق: ${failed.toLocaleString('fa-IR')}`
       : 'برای این گروه گیرنده‌ای پیدا نشد.';
-    await editAnnouncement(admin_telegram_id, message_id, summary, statusButtons(announcement_id)).catch(() => {});
+    if (message_id) await editAnnouncement(admin_telegram_id, message_id, summary, statusButtons(announcement_id)).catch(() => {});
     await write('portal_announcement_deliveries', 'DELETE', undefined, { announcement_id: `eq.${announcement_id}` });
   }));
 }

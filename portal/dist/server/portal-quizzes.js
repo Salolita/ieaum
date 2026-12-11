@@ -2,7 +2,8 @@ import { siteAllowed } from "./admin-grants.js";
 import { field, limit, PortalError, query, rpc, studentNumber, uuidPattern, write } from "./portal-store.js";
 import { admins } from "./account-review.js";
 import { ownerAccount, recordDeparture } from "./presence.js";
-import { telegram } from "./telegram-delivery.js";
+import { telegram, TelegramDeliveryError } from "./telegram-delivery.js";
+import { csvText } from "../client/utils/csv.js";
 import { endOfQuizDate, formatQuizTime, quizDate } from "../client/utils/quiz-time.js";
 import { quizMaxScore, quizQuestionLimit, validQuizPoints } from "../quiz-questions.js";
 import { generateQuizQuestions } from "./quiz-ai.js";
@@ -12,6 +13,8 @@ const weighted = (questions) => questions.some((q) => q.points !== void 0 || q.t
 const writtenQuestions = (questions) => questions.flatMap((q, index) => q.type === "written" ? [{ ...q, index }] : []);
 const studentQuestions = (questions) => questions.map(({ prompt, options, type, points }) => ({ prompt, options, ...type ? { type } : {}, ...points !== void 0 ? { points } : {} }));
 const pointsAsInteger = (value) => Math.round(value * 100);
+const retention = 72 * 60 * 60 * 1e3;
+const reviewExpires = (quiz) => quiz.deadline_at ? Date.parse(quiz.deadline_at) + retention : null;
 const choiceScore = (questions, answers) => questions.reduce((sum, question, index) => sum + (question.type !== "written" && question.correct === answers[index] ? pointsAsInteger(question.points ?? 1) : 0), 0);
 function gradeSummary(questions, score, grades) {
   const pending = !grades && questions.some((q) => q.type === "written");
@@ -102,9 +105,37 @@ async function studentGroups(action, body, ownerId) {
   if (!group) throw new PortalError(404, "\u06AF\u0631\u0648\u0647 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
   return { group };
 }
+async function quizNotice(audience, makeText, link, protectContent = false) {
+  const students = new Map((await activeStudents(audience, ",telegram_id")).map((student) => [student.username, student]));
+  const failures = [];
+  const contacts = audience.flatMap((username) => {
+    const student = students.get(username);
+    if (student?.telegram_id) return [student];
+    failures.push({ username, reason: student ? "\u062D\u0633\u0627\u0628 \u0628\u0647 \u0631\u0628\u0627\u062A \u0648\u0635\u0644 \u0646\u06CC\u0633\u062A." : "\u062D\u0633\u0627\u0628 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC \u062F\u06CC\u06AF\u0631 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A." });
+    return [];
+  });
+  let sent = 0;
+  for (let index = 0; index < contacts.length; index += 25) {
+    if (index) await new Promise((resolve) => setTimeout(resolve, 1050));
+    await Promise.all(contacts.slice(index, index + 25).map(async (student) => {
+      try {
+        await telegram("sendMessage", { chat_id: student.telegram_id, text: makeText(student.username), ...protectContent ? { protect_content: true } : {}, reply_markup: { inline_keyboard: [[link]] } });
+        sent++;
+      } catch (error) {
+        const code = error instanceof TelegramDeliveryError ? error.status : 0;
+        failures.push({ username: student.username, name: `${student.first_name} ${student.last_name}`, reason: code === 403 ? "\u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u0631\u0627 \u0645\u0633\u062F\u0648\u062F \u06A9\u0631\u062F\u0647 \u06CC\u0627 \u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." : code === 400 ? "\u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F. \u062F\u0627\u0646\u0634\u062C\u0648 \u0628\u0627\u06CC\u062F \u0631\u0628\u0627\u062A \u0631\u0627 \u0628\u0627\u0632 \u06A9\u0646\u062F." : code === 429 ? "\u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0647 \u0633\u0642\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A." : "\u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0631\u0642\u0631\u0627\u0631 \u0646\u0634\u062F \u06CC\u0627 \u0646\u062A\u06CC\u062C\u0647\u0654 \u0627\u0631\u0633\u0627\u0644 \u0645\u0634\u062E\u0635 \u0646\u06CC\u0633\u062A." });
+      }
+    }));
+  }
+  return {
+    sent,
+    unlinked: students.size - contacts.length,
+    failed: contacts.length - sent,
+    inactive: audience.length - students.size,
+    failures: failures.sort((a, b) => a.username.localeCompare(b.username))
+  };
+}
 async function publishedNotice(quiz, teacher) {
-  const students = await activeStudents(quiz.audience, ",telegram_id");
-  const contacts = students.flatMap((student) => student.telegram_id ? [student.telegram_id] : []);
   const course = quiz.course_name || teacher.course_name || "\u0646\u0627\u0645\u0631\u0627\u0644\u0628";
   const dueDate = quiz.deadline_at && new Date(Date.parse(quiz.deadline_at) - 1e3);
   const deadline = dueDate ? quizDate(dueDate) === quizDate() ? "\u067E\u0627\u06CC\u0627\u0646 \u0627\u0645\u0631\u0648\u0632 \u0628\u0647 \u0648\u0642\u062A \u062A\u0647\u0631\u0627\u0646" : formatQuizTime(dueDate.toISOString()) + " \u0628\u0647 \u0648\u0642\u062A \u062A\u0647\u0631\u0627\u0646" : null;
@@ -114,14 +145,53 @@ async function publishedNotice(quiz, teacher) {
     `\u062F\u0631\u0633 \xAB${course}\xBB \xB7 \u062A\u0639\u062F\u0627\u062F \u0633\u0624\u0627\u0644\u200C\u0647\u0627: ${quiz.content.length.toLocaleString("fa-IR")}`,
     quiz.duration_minutes ? `\u067E\u0633 \u0627\u0632 \u0634\u0631\u0648\u0639\u060C ${quiz.duration_minutes.toLocaleString("fa-IR")} \u062F\u0642\u06CC\u0642\u0647 \u0628\u0631\u0627\u06CC \u067E\u0627\u0633\u062E\u200C\u06AF\u0648\u06CC\u06CC \u062F\u0627\u0631\u06CC\u062F\u060C \u062A\u0627 \u0633\u0642\u0641 \u0645\u0647\u0644\u062A \u0622\u0632\u0645\u0648\u0646.` : ""
   ].filter(Boolean).join("\n");
-  const reply_markup = { inline_keyboard: [[{ text: "\u0648\u0631\u0648\u062F \u0628\u0647 \u0622\u0632\u0645\u0648\u0646", url: "https://ieaum.ir/panel/?quiz=" + quiz.id + "#quiz-" + quiz.id }]] };
-  let sent = 0;
-  for (let index = 0; index < contacts.length; index += 25) {
-    if (index) await new Promise((resolve) => setTimeout(resolve, 1050));
-    const deliveries = await Promise.allSettled(contacts.slice(index, index + 25).map((chat_id) => telegram("sendMessage", { chat_id, text, reply_markup })));
-    sent += deliveries.filter(({ status }) => status === "fulfilled").length;
-  }
-  return { sent, unlinked: students.length - contacts.length, failed: contacts.length - sent, inactive: quiz.audience.length - students.length };
+  return quizNotice(quiz.audience, () => text, { text: "\u0648\u0631\u0648\u062F \u0628\u0647 \u0622\u0632\u0645\u0648\u0646", url: "https://ieaum.ir/panel/?quiz=" + quiz.id + "#quiz-" + quiz.id });
+}
+async function saveQuizDelivery(quiz, kind, work) {
+  const delivery = await work.catch(() => null);
+  await write("portal_quizzes", "PATCH", { [kind]: delivery ?? { unavailable: true } }, { id: "eq." + quiz.id, quiz_version: "eq." + quiz.quiz_version });
+  return delivery;
+}
+function questionMarks(quiz, row) {
+  let written = 0;
+  return quiz.content.map((question, index) => question.type === "written" ? row.written_scores?.[written++] ?? null : row.archived_choice_points?.[index] ?? (question.correct === row.answers[index] ? pointsAsInteger(question.points ?? 1) : 0));
+}
+async function roster(quiz, select, includeNumbers = false) {
+  if (!quiz.audience.length) return [];
+  const [students, submissions] = await Promise.all([
+    query("portal_profiles", {
+      username: `in.(${quiz.audience.map((name) => `"${name}"`).join(",")})`,
+      role: "eq.student",
+      select: "id,username,first_name,last_name" + (includeNumbers ? ",student_number" : "")
+    }),
+    query("portal_submissions", { quiz_id: "eq." + quiz.id, select, limit: "100" })
+  ]);
+  const byUsername = new Map(students.map((student) => [student.username, student]));
+  const byId = new Map(submissions.map((row) => [row.student_id, row]));
+  return quiz.audience.map((username) => {
+    const student = byUsername.get(username);
+    return { username, student, submission: student ? byId.get(student.id) : void 0 };
+  });
+}
+async function searchQuizStudents(body, canSeeNumber) {
+  const term = studentNumber(field(body, "search")).toLowerCase().replace(/\s+/gu, " ");
+  if (term.length > 80 || /[^\p{L}\p{M}\p{N} ._\u200c-]/u.test(term)) return { students: [], more: false };
+  const offset = Number(body.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0641\u0647\u0631\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  const filters = term.split(" ").filter(Boolean).map((part) => {
+    const match = `ilike.*${part.replaceAll("_", "\\_")}*`;
+    return `or(username.${match},first_name.${match},last_name.${match}${canSeeNumber ? ",student_number." + match : ""})`;
+  });
+  const students = await query("portal_profiles", {
+    role: "eq.student",
+    active: "eq.true",
+    select: "username,first_name,last_name" + (canSeeNumber ? ",student_number" : ""),
+    order: "username.asc",
+    ...filters.length ? { and: `(${filters.join(",")})` } : {},
+    limit: "31",
+    offset: String(offset)
+  });
+  return { students: students.slice(0, 30), more: students.length > 30 };
 }
 const quizManager = (profile) => Boolean(profile && (ownerAccount(profile) || profile.telegram_id && process.env.TELEGRAM_ADMIN_IDS?.trim() && admins().includes(profile.telegram_id)));
 async function quizAction(action, body, profile) {
@@ -174,26 +244,7 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
     if (!teacher) throw new PortalError(403, "\u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC \u062F\u0631 \u067E\u0646\u0644 \u0627\u0633\u062A\u0627\u062F \u062F\u0631 \u062F\u0633\u062A\u0631\u0633\u200C\u0627\u0646\u062F.");
     return studentGroups(action, body, profile.id);
   }
-  if (action === "quiz:students" && teacher) {
-    const term = studentNumber(field(body, "search")).toLowerCase().replace(/\s+/gu, " ");
-    if (term.length > 80 || /[^\p{L}\p{M}\p{N} ._\u200c-]/u.test(term)) return { students: [], more: false };
-    const offset = Number(body.offset ?? 0);
-    if (!Number.isSafeInteger(offset) || offset < 0) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0641\u0647\u0631\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
-    const filters = term.split(" ").filter(Boolean).map((part) => {
-      const match = `ilike.*${part.replaceAll("_", "\\_")}*`;
-      return `or(username.${match},first_name.${match},last_name.${match}${canSeeNumber ? ",student_number." + match : ""})`;
-    });
-    const students = await query("portal_profiles", {
-      role: "eq.student",
-      active: "eq.true",
-      select: "username,first_name,last_name" + (canSeeNumber ? ",student_number" : ""),
-      order: "username.asc",
-      ...filters.length ? { and: `(${filters.join(",")})` } : {},
-      limit: "31",
-      offset: String(offset)
-    });
-    return { students: students.slice(0, 30), more: students.length > 30 };
-  }
+  if (action === "quiz:students" && teacher) return searchQuizStudents(body, canSeeNumber);
   if (action === "quiz:student-lookup" && teacher) {
     const username = field(body, "username").trim().toLowerCase();
     if (!usernamePattern.test(username)) throw new PortalError(422, "\u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0642\u06CC\u0642 \u062F\u0627\u0646\u0634\u062C\u0648 \u0631\u0627 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.");
@@ -206,7 +257,7 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5e3) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     const quizzes = await query("portal_quizzes", {
       ...teacher ? own : visible,
-      select: quizFields + (teacher ? ",notify_telegram" : "") + (manager ? ",portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)" : ""),
+      select: quizFields + ",results_confirmed_at" + (teacher ? ",notify_telegram,invitation_delivery,result_delivery" : "") + (manager ? ",portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)" : ""),
       order: manager ? "created_at.desc,id.desc" : "created_at.desc",
       limit: manager ? "51" : "50",
       ...offset ? { offset: String(offset) } : {}
@@ -214,7 +265,7 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
     if (teacher) return { quizzes: quizzes.slice(0, 50), results: [], courseName: profile.course_name ?? "", ...manager ? { more: quizzes.length > 50 && offset < 5e3 } : {} };
     const requested = field(body, "quiz");
     if (uuidPattern.test(requested) && !quizzes.some((quiz2) => quiz2.id === requested)) {
-      const [linked] = await query("portal_quizzes", { id: "eq." + requested, ...visible, select: quizFields, limit: "1" });
+      const [linked] = await query("portal_quizzes", { id: "eq." + requested, ...visible, select: quizFields + ",results_confirmed_at", limit: "1" });
       if (linked) quizzes.unshift(linked);
     }
     const byId = new Map(quizzes.map((quiz2) => [quiz2.id, quiz2.content]));
@@ -239,6 +290,7 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
       return {
         ...quiz2,
         expiresAt,
+        reviewExpiresAt: reviewExpires(quiz2),
         questionCount: content.length,
         maxScore: quizMaxScore(content),
         content: available ? studentQuestions(content) : []
@@ -291,7 +343,7 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
   const [quiz] = await query("portal_quizzes", {
     id: `eq.${id}`,
     ...teacher ? own : visible,
-    select: quizFields + (teacher ? ",notify_telegram" : "")
+    select: quizFields + ",results_confirmed_at" + (teacher ? ",notify_telegram" : "")
   });
   if (!quiz) throw new PortalError(404, "\u0622\u0632\u0645\u0648\u0646 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
   if (!teacher && (action === "quiz:start" || action === "quiz:submit") && body.version !== void 0 && body.version !== quiz.quiz_version) {
@@ -310,12 +362,13 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
       return { ok: true, notificationsSkipped: true };
     }
     const author = manager && published.owner_id && published.owner_id !== profile.id ? (await query("portal_profiles", { id: "eq." + published.owner_id, select: "first_name,last_name,course_name", limit: "1" }).catch(() => []))[0] ?? profile : profile;
-    return { ok: true, delivery: await publishedNotice(published, author).catch(() => null) };
+    return { ok: true, delivery: await saveQuizDelivery(published, "invitation_delivery", publishedNotice(published, author)) };
   }
-  if (manager && action === "quiz:close") {
+  if (teacher && action === "quiz:close") {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const closed = await write("portal_quizzes", "PATCH", { deadline_at: now }, {
       id: "eq." + id,
+      ...own,
       published: "eq.true",
       or: `(deadline_at.is.null,deadline_at.gt.${now})`,
       select: "id"
@@ -342,23 +395,97 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
     if (!expiresAt || Date.parse(expiresAt) <= serverNow) throw new PortalError(409, "\u0622\u0632\u0645\u0648\u0646 \u0628\u0633\u062A\u0647 \u0627\u0633\u062A \u06CC\u0627 \u0645\u0647\u0644\u062A \u067E\u0627\u0633\u062E\u200C\u06AF\u0648\u06CC\u06CC \u062A\u0645\u0627\u0645 \u0634\u062F\u0647 \u0627\u0633\u062A.");
     return { expiresAt, serverNow, content: studentQuestions(quiz.content) };
   }
+  if (action === "quiz:report" && !teacher) {
+    const expires = reviewExpires(quiz);
+    if (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) throw new PortalError(409, "\u06A9\u0627\u0631\u0646\u0627\u0645\u0647\u0654 \u0633\u0624\u0627\u0644\u200C\u0647\u0627 \u067E\u0633 \u0627\u0632 \u067E\u0627\u06CC\u0627\u0646 \u067E\u0627\u0633\u062E\u200C\u06AF\u0648\u06CC\u06CC \u0628\u0627\u0632 \u0645\u06CC\u200C\u0634\u0648\u062F.");
+    if (!expires || expires <= Date.now()) throw new PortalError(410, "\u0645\u0647\u0644\u062A \u0633\u0647\u200C\u0631\u0648\u0632\u0647\u0654 \u0645\u0634\u0627\u0647\u062F\u0647\u0654 \u067E\u0627\u0633\u062E\u200C\u0647\u0627 \u062A\u0645\u0627\u0645 \u0634\u062F\u0647 \u0627\u0633\u062A.");
+    const [submission] = await query("portal_submissions", {
+      quiz_id: "eq." + id,
+      student_id: "eq." + profile.id,
+      select: "answers,score,written_scores,archived_choice_points",
+      limit: "1"
+    });
+    if (!submission || submission.archived_choice_points) throw new PortalError(404, "\u067E\u0627\u0633\u062E \u0634\u0645\u0627 \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0622\u0632\u0645\u0648\u0646 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
+    const marks = questionMarks(quiz, submission);
+    return { questions: quiz.content.map((question, index) => {
+      const answer = submission.answers[index];
+      const points = marks[index];
+      return {
+        prompt: question.prompt,
+        type: question.type ?? "choice",
+        points: points === null ? null : points / 100,
+        max: question.points ?? 1,
+        ...question.type === "written" ? { answer, correctAnswer: question.modelAnswer } : { answer: typeof answer === "number" ? question.options[answer] : "", correctAnswer: question.options[question.correct], correct: answer === question.correct }
+      };
+    }) };
+  }
   if (action === "quiz:results" && teacher) {
+    const rows = await roster(quiz, "student_id,score,submitted_at,written_scores");
+    return { confirmedAt: quiz.results_confirmed_at, canExport: canSeeNumber, results: rows.map(({ username, student, submission }) => ({
+      username,
+      portal_profiles: { first_name: student?.first_name ?? username, last_name: student?.last_name ?? "" },
+      submitted_at: submission?.submitted_at ?? null,
+      ...submission ? gradeSummary(quiz.content, submission.score, submission.written_scores ?? null) : {}
+    })) };
+  }
+  if (action === "quiz:csv" && teacher) {
+    if (!canSeeNumber) throw new PortalError(403, "\u062E\u0631\u0648\u062C\u06CC \u0634\u0627\u0645\u0644 \u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC \u0641\u0642\u0637 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0627\u0633\u062A\u0627\u062F \u06CC\u0627 \u0645\u0627\u0644\u06A9 \u0633\u0627\u0645\u0627\u0646\u0647 \u0627\u0633\u062A.");
+    const rows = await roster(quiz, "student_id,score,submitted_at,answers,written_scores,archived_choice_points", true);
+    const headings = quiz.content.flatMap((_, i) => [`\u0633\u0624\u0627\u0644 ${i + 1}`, `\u0646\u0648\u0639 \u0633\u0624\u0627\u0644 ${i + 1}`, `\u0628\u0627\u0631\u0645 \u06A9\u0633\u0628\u200C\u0634\u062F\u0647\u0654 \u0633\u0624\u0627\u0644 ${i + 1}`]);
+    return { csv: csvText([["\u0631\u062F\u06CC\u0641", "\u0646\u0627\u0645 \u0648 \u0646\u0627\u0645 \u062E\u0627\u0646\u0648\u0627\u062F\u06AF\u06CC", "\u0634\u0645\u0627\u0631\u0647 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC", "\u0648\u0636\u0639\u06CC\u062A", "\u0646\u0645\u0631\u0647", "\u0627\u0632", ...headings], ...rows.map(({ username, student, submission }, i) => {
+      const marks = submission && questionMarks(quiz, submission);
+      const grade = submission && gradeSummary(quiz.content, submission.score, submission.written_scores ?? null);
+      return [
+        i + 1,
+        student ? `${student.first_name} ${student.last_name}` : username,
+        student?.student_number ?? "",
+        !submission ? "\u0634\u0631\u06A9\u062A \u0646\u06A9\u0631\u062F\u0647" : grade?.pending ? "\u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 \u062A\u0635\u062D\u06CC\u062D" : "\u067E\u0627\u0633\u062E \u062B\u0628\u062A \u0634\u062F\u0647",
+        grade?.score ?? "",
+        quizMaxScore(quiz.content),
+        ...quiz.content.flatMap((question, index) => [
+          question.prompt,
+          question.type === "written" ? "\u062A\u0634\u0631\u06CC\u062D\u06CC" : "\u062A\u0633\u062A\u06CC",
+          marks?.[index] == null ? "" : marks[index] / 100
+        ])
+      ];
+    })]) };
+  }
+  if (action === "quiz:finalize" && teacher) {
+    const state = await rpc("portal_confirm_quiz_results", { p_quiz: id, p_version: quiz.quiz_version });
+    if (state === "open") throw new PortalError(409, "\u0627\u0628\u062A\u062F\u0627 \u067E\u0627\u0633\u062E\u200C\u06AF\u0648\u06CC\u06CC \u0628\u0647 \u0622\u0632\u0645\u0648\u0646 \u0631\u0627 \u067E\u0627\u06CC\u0627\u0646 \u062F\u0647\u06CC\u062F.");
+    if (state === "pending") throw new PortalError(409, "\u0627\u0628\u062A\u062F\u0627 \u067E\u0627\u0633\u062E\u200C\u0647\u0627\u06CC \u062A\u0634\u0631\u06CC\u062D\u06CC \u0647\u0645\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u0627\u0646 \u0634\u0631\u06A9\u062A\u200C\u06A9\u0646\u0646\u062F\u0647 \u0631\u0627 \u062A\u0635\u062D\u06CC\u062D \u06A9\u0646\u06CC\u062F.");
+    if (state !== "new") return { alreadyConfirmed: true };
+    const messages = roster(quiz, "student_id,score,submitted_at,written_scores").then((rows) => {
+      const scores = new Map(rows.flatMap(({ username, submission }) => submission ? [[username, gradeSummary(quiz.content, submission.score, submission.written_scores ?? null)]] : []));
+      return quizNotice([...scores.keys()], (username) => {
+        const score = scores.get(username);
+        return `\u0646\u0645\u0631\u0647\u0654 \u0646\u0647\u0627\u06CC\u06CC \u0622\u0632\u0645\u0648\u0646 \xAB${quiz.title}\xBB
+${score.score.toLocaleString("fa-IR")} \u0627\u0632 ${score.maxScore.toLocaleString("fa-IR")}`;
+      }, { text: "\u06A9\u0627\u0631\u0646\u0627\u0645\u0647 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627\u06CC \u0645\u0646", url: "https://ieaum.ir/panel/?report=1&quiz=" + id }, true);
+    });
+    const delivery = await saveQuizDelivery(quiz, "result_delivery", messages);
+    return { confirmed: true, delivery };
+  }
+  if (action === "quiz:grading" && teacher) {
     const written = writtenQuestions(quiz.content);
     const identity = "first_name,last_name" + (canSeeNumber ? ",student_number" : "");
+    const expires = reviewExpires(quiz);
+    const expired = expires !== null && expires <= Date.now();
     const rows = await query("portal_submissions", {
       quiz_id: `eq.${id}`,
-      select: "score,submitted_at,student_id,written_scores" + (written.length ? ",answers" : "") + ",portal_profiles(" + identity + ")",
+      select: "score,submitted_at,student_id,written_scores" + (written.length && !expired ? ",answers" : "") + ",portal_profiles(" + identity + ")",
       order: "submitted_at.desc",
       limit: "100"
     });
-    return { results: rows.map((row) => ({
+    return { confirmedAt: quiz.results_confirmed_at, results: rows.map((row) => ({
       submitted_at: row.submitted_at,
       portal_profiles: row.portal_profiles,
       ...gradeSummary(quiz.content, row.score, row.written_scores ?? null),
       ...written.length ? { studentId: row.student_id, written: written.map((question, index) => ({
         prompt: question.prompt,
         modelAnswer: question.modelAnswer,
-        answer: row.answers[question.index],
+        answer: expired ? void 0 : row.answers[question.index],
+        expired,
         points: question.points ?? 1,
         grade: row.written_scores ? row.written_scores[index] / 100 : void 0
       })) } : {}
@@ -372,19 +499,23 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
       throw new PortalError(422, "\u0646\u0645\u0631\u0647\u0654 \u0647\u0645\u0647\u0654 \u067E\u0627\u0633\u062E\u200C\u0647\u0627\u06CC \u062A\u0634\u0631\u06CC\u062D\u06CC \u0631\u0627 \u0628\u06CC\u0646 \u0635\u0641\u0631 \u0648 \u0628\u0627\u0631\u0645 \u0647\u0645\u0627\u0646 \u0633\u0624\u0627\u0644 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.");
     }
     const scope = { quiz_id: "eq." + id, student_id: "eq." + student };
-    const [submission] = await query("portal_submissions", { ...scope, select: "answers,score,written_scores,submitted_at", limit: "1" });
+    const [submission] = await query("portal_submissions", { ...scope, select: "answers,score,written_scores,submitted_at,archived_choice_points", limit: "1" });
     if (!submission || !quiz.published) throw new PortalError(404, "\u067E\u0627\u0633\u062E \u0622\u0632\u0645\u0648\u0646 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.");
     const manual = grades.map(pointsAsInteger);
     const previous = submission.written_scores ?? null;
-    const score = choiceScore(quiz.content, submission.answers) + manual.reduce((sum, value) => sum + value, 0);
-    const [saved] = await write("portal_submissions", "PATCH", { score, written_scores: manual }, {
-      ...scope,
-      submitted_at: "eq." + submission.submitted_at,
-      written_scores: previous ? "eq." + JSON.stringify(previous) : "is.null",
-      select: "score"
+    const choices = submission.archived_choice_points?.reduce((sum, value) => sum + (value ?? 0), 0) ?? choiceScore(quiz.content, submission.answers);
+    const score = choices + manual.reduce((sum, value) => sum + value, 0);
+    const saved = await rpc("portal_save_quiz_grades", {
+      p_quiz: id,
+      p_version: quiz.quiz_version,
+      p_student: student,
+      p_submitted: submission.submitted_at,
+      p_previous: previous,
+      p_grades: manual,
+      p_score: score
     });
     if (!saved) throw new PortalError(409, "\u0646\u062A\u06CC\u062C\u0647\u0654 \u0622\u0632\u0645\u0648\u0646 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u0641\u0647\u0631\u0633\u062A \u0631\u0627 \u062F\u0648\u0628\u0627\u0631\u0647 \u062F\u0631\u06CC\u0627\u0641\u062A \u06A9\u0646\u06CC\u062F.");
-    return { ok: true, ...gradeSummary(quiz.content, saved.score, manual) };
+    return { ok: true, ...gradeSummary(quiz.content, score, manual) };
   }
   if (action === "quiz:submit" && !teacher) {
     const answers = body.answers;
@@ -418,5 +549,8 @@ export {
   controlCenterQuizAction,
   delegatedQuizDraftAction,
   quizAction,
-  quizManager
+  quizManager,
+  searchQuizStudents,
+  studentGroups,
+  validateAudience
 };

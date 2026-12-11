@@ -11,7 +11,7 @@ import * as data from './control-center-data.js';
 import { loadHomeContent, saveHomeContent } from './home-content.js';
 import { readNotesLink, storeNotesLink, validNotesLink } from './notes-bot.js';
 import { currentProfile, field, limit, PortalError, readBody, reply, rpc, setting, uuidPattern, type Profile } from './portal-store.js';
-import { controlCenterQuizAction, delegatedQuizDraftAction } from './portal-quizzes.js';
+import { controlCenterQuizAction, delegatedQuizDraftAction, searchQuizStudents, studentGroups, validateAudience } from './portal-quizzes.js';
 import { managementOwner } from './presence.js';
 import { moderateComment } from './site-comments.js';
 import { loadContactContent, saveContactContent } from './site-contacts.js';
@@ -22,7 +22,7 @@ import { addTalentTopic, publishedTalentTopics } from './talent-store.js';
 
 const quizActions = new Set([
   'quiz:list','quiz:create','quiz:update','quiz:publish','quiz:close','quiz:reset','quiz:delete','quiz:delete-draft',
-  'quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:group-save','quiz:generate','quiz:grade',
+  'quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:group-save','quiz:generate','quiz:grade','quiz:grading','quiz:finalize','quiz:csv',
 ]);
 
 const requiredPermissions: Record<string, SitePermission> = {
@@ -36,9 +36,11 @@ const requiredPermissions: Record<string, SitePermission> = {
   departures:'departures','andaz:report':'andaz',talent:'talent','talent:topics':'talent','talent:topic-add':'talent.edit',
   'notes:read':'notes','notes:save':'notes.edit',menchak:'menchak','menchak:results':'menchak','menchak:ranking':'menchak',
   telegram:'telegram','telegram:channels':'telegram','telegram:announcements':'telegram','telegram:delivery':'telegram',
+  'announcement:students':'telegram.broadcast','announcement:groups':'telegram.broadcast','announcement:group-members':'telegram.broadcast',
+  'announcement:queue':'telegram.broadcast','announcement:status':'telegram.broadcast',
   'jetons:grant':'jetons.add','jetons:debit':'jetons.remove',
 };
-const quizRead = new Set(['quiz:list','quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members']);
+const quizRead = new Set(['quiz:list','quiz:results','quiz:students','quiz:student-lookup','quiz:groups','quiz:group-members','quiz:csv']);
 function allowedAction(grants:SitePermission[], action:string, body:Record<string,unknown>) {
   if (action==='jetons:recipients') return grants.some(right=>right.startsWith('jetons.'));
   if (action==='health') return grants.includes('health') ||
@@ -116,6 +118,29 @@ async function perform(profile: Profile, body: Record<string, unknown>, owner: b
     return reply(await controlCenterQuizAction(action,body,profile));
   }
   switch (action) {
+    case 'announcement:students': return reply(await searchQuizStudents(body,includeNumbers));
+    case 'announcement:groups': return reply(await studentGroups('quiz:groups',body,profile.id));
+    case 'announcement:group-members': return reply(await studentGroups('quiz:group-members',body,profile.id));
+    case 'announcement:queue': {
+      const id = data.requireId(body);
+      const message = field(body,'text').trim();
+      if (!message || message.length > 3800) throw new PortalError(422,'پیام باید بین ۱ تا ۳۸۰۰ نویسه باشد.');
+      const {audience} = await validateAudience(field(body,'audience'));
+      await limit('selected-announcement:' + profile.id,10);
+      const admin = profile.telegram_id || 'site:' + profile.id;
+      const queued = await rpc<number | null>('portal_queue_selected_announcement',{p_id:id,p_admin:admin,p_body:message,p_usernames:audience});
+      if (queued === null) {
+        const [status] = await rpc<unknown[]>('portal_announcement_status',{p_admin:admin,p_id:id});
+        if (!status) throw new PortalError(409,'این درخواست قبلاً ثبت شده است.');
+        return reply({id,status});
+      }
+      return reply({id,queued,unlinked:audience.length-queued});
+    }
+    case 'announcement:status': {
+      const [status] = await rpc<unknown[]>('portal_announcement_status',{p_admin:profile.telegram_id || 'site:' + profile.id,p_id:data.requireId(body)});
+      if (!status) throw new PortalError(404,'وضعیت این اطلاع‌رسانی در دسترس نیست.');
+      return reply({status});
+    }
     case 'dashboard:entered':
       try {
         await limit('control-center-entry:'+profile.id,12);
