@@ -1,3 +1,4 @@
+import { quizBodyQuery } from '../../portal/quiz-questions';
 import type { AdminAccess } from '../../portal/admin-permissions';
 import { controlCenterEndpoint } from '../../portal/control-center';
 
@@ -29,7 +30,8 @@ export async function checkAccess(signal: AbortSignal) {
 async function request(data: Record<string, unknown>, signal?: AbortSignal) {
   if (!session) throw new ControlCenterError('نشست مدیریت در دسترس نیست.',401);
   const root = session.signal;
-  const response = await fetch(controlCenterEndpoint,{
+  const query = quizBodyQuery(data.action);
+  const response = await fetch(controlCenterEndpoint + (query ? '&' + query : ''),{
     method:'POST', credentials:'same-origin', cache:'no-store',
     headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
     signal:signal ? AbortSignal.any([signal,root]) : root,

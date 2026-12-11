@@ -20,19 +20,20 @@ type RoomView = RoomInfo & { revision?: number; step: Step; stepPosition?: numbe
   position?: number; total?: number; participants?: number; answered?: number | null; joinCode?: string; published?: boolean;
   questions?: Question[]; lastShownPage?: number };
 type OwnedRoom = { id: string; title: string; caption: string; published: boolean; moderation_disabled?: boolean; expires_at: string | null; page_count: number; furthest: number };
-type Access = { id?: string; s?: string; key?: string; batch?: string; pulse?: boolean };
+type Access = { id?: string; s?: string; key?: string; batch?: string; pulse?: boolean; rosterDetails?: boolean };
 
 class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-function endpoint(action: string, { id, s, batch, pulse }: Access, page?: number) {
+function endpoint(action: string, { id, s, batch, pulse, rosterDetails }: Access, page?: number) {
   const url = new URL('/erae-tori/api', location.origin);
   url.searchParams.set('action', action);
   if (id) url.searchParams.set('id', id);
   if (s) url.searchParams.set('s', s);
   if (batch) url.searchParams.set('batch', batch);
   if (pulse) url.searchParams.set('pulse', '1');
+  if (rosterDetails) url.searchParams.set('rosterDetails', '1');
   if (page !== undefined) url.searchParams.set('page', String(page));
   return url;
 }
@@ -490,13 +491,14 @@ function storeRecovery(key: string, saved: Recovery) {
 }
 
 function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }) {
-  const [rows, setRows] = useState<Attendee[]>();
+  const [rows, setRows] = useState<(Attendee & { studentNumber?: string | null })[]>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function load(signal?: AbortSignal) {
     setBusy(true); setError('');
     try {
-      const { participants } = await api<{ participants: Attendee[] }>('participants', { id: roomId }, undefined, undefined, signal);
+      const { participants } = await api<{ participants: NonNullable<typeof rows> }>(
+        'participants', { id: roomId, rosterDetails: !auto }, undefined, undefined, signal);
       if (!signal?.aborted) setRows(participants);
     } catch (failure) { if (!signal?.aborted) setError(message(failure)); }
     finally { if (!signal?.aborted) setBusy(false); }
@@ -507,6 +509,7 @@ function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }
     void load(controller.signal);
     return () => controller.abort();
   }, [auto, roomId]);
+  const showNumbers = rows?.some(row => Object.hasOwn(row, 'studentNumber'));
   return <section aria-label="حضور شرکت‌کنندگان">
     <h2>حضور شرکت‌کنندگان</h2>
     <div className="bar">
@@ -515,9 +518,10 @@ function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }
     </div>
     {error && <p role="alert">{error}</p>}
     {rows?.length ? <div style={{ overflowX: 'auto' }}><table>
-      <thead><tr><th>نام</th><th>مدت حضور</th><th>وضعیت</th></tr></thead>
+      <thead><tr><th>نام</th>{showNumbers && <th>شمارهٔ دانشجویی</th>}<th>مدت حضور</th><th>وضعیت</th></tr></thead>
       <tbody>{rows.map((row, index) => <tr key={row.id ?? index}>
         <td>{row.name}</td>
+        {showNumbers && <td><bdi>{row.studentNumber ?? '—'}</bdi></td>}
         <td>{attendanceDuration(row.seconds)}</td><td>{attendanceStatus(row.active)}</td>
       </tr>)}</tbody>
     </table></div> : rows && <p>هنوز شرکت‌کننده‌ای ثبت نشده است.</p>}
