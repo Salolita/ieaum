@@ -8,16 +8,16 @@ class TelegramDeliveryError extends Error {
     this.rejected = rejected;
   }
 }
-async function telegram(method, body) {
-  if (method !== "sendMessage" && method !== "editMessageText") return telegramRequest(method, body);
+async function telegram(method, body, timeoutMs = 5e3) {
+  if (method !== "sendMessage" && method !== "editMessageText") return telegramRequest(method, body, timeoutMs);
   const message = body;
-  if (!/^[1-9][0-9]{0,15}$/.test(String(message.chat_id))) return telegramRequest(method, body);
+  if (!/^[1-9][0-9]{0,15}$/.test(String(message.chat_id))) return telegramRequest(method, body, timeoutMs);
   const markup = message.reply_markup;
   const keyboard = markup?.inline_keyboard;
   if (Array.isArray(keyboard) && keyboard.flat().some((button) => isBotWorkflow(button.callback_data)) && !keyboard.flat().some((button) => button.callback_data && (isBotCancel(button.callback_data) || isNativeCancel(button.callback_data)))) {
-    return telegramRequest(method, { ...body, reply_markup: { ...markup, inline_keyboard: [...keyboard, [botCancelButton]] } });
+    return telegramRequest(method, { ...body, reply_markup: { ...markup, inline_keyboard: [...keyboard, [botCancelButton]] } }, timeoutMs);
   }
-  const result = await telegramRequest(method, body);
+  const result = await telegramRequest(method, body, timeoutMs);
   if (method === "sendMessage" && markup?.force_reply) {
     const id = result?.message_id;
     if (validBotMessageId(id)) await telegramRequest("sendMessage", {
@@ -29,7 +29,7 @@ async function telegram(method, body) {
   }
   return result;
 }
-async function telegramRequest(method, body) {
+async function telegramRequest(method, body, timeoutMs = 5e3) {
   const multipart = body instanceof FormData;
   const response = await fetch(`https://api.telegram.org/bot${setting("TELEGRAM_BOT_TOKEN")}/${method}`, {
     method: "POST",
@@ -37,7 +37,7 @@ async function telegramRequest(method, body) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     },
-    signal: AbortSignal.timeout(5e3)
+    signal: AbortSignal.timeout(timeoutMs)
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.ok) throw new TelegramDeliveryError(

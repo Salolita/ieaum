@@ -105,7 +105,22 @@ async function studentGroups(action, body, ownerId) {
   if (!group) throw new PortalError(404, "\u06AF\u0631\u0648\u0647 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
   return { group };
 }
-async function quizNotice(audience, makeText, link, protectContent = false) {
+const finalGradeTelegramTimeoutMs = 1e4;
+async function sendFinalGrade(message) {
+  const deadline = Date.now() + finalGradeTelegramTimeoutMs;
+  try {
+    await telegram("sendMessage", message, finalGradeTelegramTimeoutMs);
+  } catch (error) {
+    if (!(error instanceof TelegramDeliveryError) || !error.rejected || error.status !== 429 || error.retryAfter === void 0 || !Number.isInteger(error.retryAfter) || error.retryAfter < 1 || error.retryAfter > 2) throw error;
+    const delay = error.retryAfter * 1e3;
+    if (deadline - Date.now() - delay < 1e3) throw error;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const remaining = deadline - Date.now();
+    if (remaining < 1e3) throw error;
+    await telegram("sendMessage", message, remaining);
+  }
+}
+async function quizNotice(audience, makeText, link, kind = "invitation") {
   const students = new Map((await activeStudents(audience, ",telegram_id")).map((student) => [student.username, student]));
   const failures = [];
   const contacts = audience.flatMap((username) => {
@@ -119,11 +134,15 @@ async function quizNotice(audience, makeText, link, protectContent = false) {
     if (index) await new Promise((resolve) => setTimeout(resolve, 1050));
     await Promise.all(contacts.slice(index, index + 25).map(async (student) => {
       try {
-        await telegram("sendMessage", { chat_id: student.telegram_id, text: makeText(student.username), ...protectContent ? { protect_content: true } : {}, reply_markup: { inline_keyboard: [[link]] } });
+        const message = { chat_id: student.telegram_id, text: makeText(student.username), reply_markup: { inline_keyboard: [[link]] } };
+        if (kind === "final-grade") await sendFinalGrade({ ...message, protect_content: true });
+        else await telegram("sendMessage", message);
         sent++;
       } catch (error) {
         const code = error instanceof TelegramDeliveryError ? error.status : 0;
-        failures.push({ username: student.username, name: `${student.first_name} ${student.last_name}`, reason: code === 403 ? "\u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u0631\u0627 \u0645\u0633\u062F\u0648\u062F \u06A9\u0631\u062F\u0647 \u06CC\u0627 \u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." : code === 400 ? "\u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F. \u062F\u0627\u0646\u0634\u062C\u0648 \u0628\u0627\u06CC\u062F \u0631\u0628\u0627\u062A \u0631\u0627 \u0628\u0627\u0632 \u06A9\u0646\u062F." : code === 429 ? "\u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0647 \u0633\u0642\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A." : "\u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0631\u0642\u0631\u0627\u0631 \u0646\u0634\u062F \u06CC\u0627 \u0646\u062A\u06CC\u062C\u0647\u0654 \u0627\u0631\u0633\u0627\u0644 \u0645\u0634\u062E\u0635 \u0646\u06CC\u0633\u062A." });
+        const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+        if (kind === "final-grade") console.warn("quiz-final-grade-delivery", code || (timedOut ? "timeout" : "transport"));
+        failures.push({ username: student.username, name: `${student.first_name} ${student.last_name}`, reason: code === 403 ? "\u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u0631\u0627 \u0645\u0633\u062F\u0648\u062F \u06A9\u0631\u062F\u0647 \u06CC\u0627 \u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." : code === 400 ? "\u06AF\u0641\u062A\u200C\u0648\u06AF\u0648 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F. \u062F\u0627\u0646\u0634\u062C\u0648 \u0628\u0627\u06CC\u062F \u0631\u0628\u0627\u062A \u0631\u0627 \u0628\u0627\u0632 \u06A9\u0646\u062F." : code === 429 ? "\u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0647 \u0633\u0642\u0641 \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A." : timedOut && kind === "final-grade" ? "\u062A\u0644\u06AF\u0631\u0627\u0645 \u062F\u0631 \u0645\u0647\u0644\u062A \u0645\u0642\u0631\u0631 \u062A\u0623\u06CC\u06CC\u062F \u0627\u0631\u0633\u0627\u0644 \u0631\u0627 \u0628\u0631\u0646\u06AF\u0631\u062F\u0627\u0646\u062F. \u0648\u0636\u0639\u06CC\u062A \u062F\u0631\u06CC\u0627\u0641\u062A \u0645\u0634\u062E\u0635 \u0646\u06CC\u0633\u062A." : "\u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0628\u0631\u0642\u0631\u0627\u0631 \u0646\u0634\u062F \u06CC\u0627 \u0646\u062A\u06CC\u062C\u0647\u0654 \u0627\u0631\u0633\u0627\u0644 \u0645\u0634\u062E\u0635 \u0646\u06CC\u0633\u062A." });
       }
     }));
   }
@@ -461,7 +480,7 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
         const score = scores.get(username);
         return `\u0646\u0645\u0631\u0647\u0654 \u0646\u0647\u0627\u06CC\u06CC \u0622\u0632\u0645\u0648\u0646 \xAB${quiz.title}\xBB
 ${score.score.toLocaleString("fa-IR")} \u0627\u0632 ${score.maxScore.toLocaleString("fa-IR")}`;
-      }, { text: "\u06A9\u0627\u0631\u0646\u0627\u0645\u0647 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627\u06CC \u0645\u0646", url: "https://ieaum.ir/panel/?report=1&quiz=" + id }, true);
+      }, { text: "\u06A9\u0627\u0631\u0646\u0627\u0645\u0647 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627\u06CC \u0645\u0646", url: "https://ieaum.ir/panel/?report=1&quiz=" + id }, "final-grade");
     });
     const delivery = await saveQuizDelivery(quiz, "result_delivery", messages);
     return { confirmed: true, delivery };

@@ -13,6 +13,7 @@ const manager={...student,id:'00000000-0000-4000-8000-000000000002',username:'sa
 let writeOwner, quizFilter, studentFilter;
 let quiz={id,title:'آزمون یک',audience:['sample','unlinked'],content:[{prompt:'question',options:['1','2','3','4'],correct:1}],published:false,course_name:'آمار',deadline_at:'2099-11-15T20:30:00.000Z',duration_minutes:30,quiz_version:id};
 let messages=[], started=false, group, submission;
+let telegramFailures: Array<Error|Response> = [];
 globalThis.fetch=async (url,options)=>{
  const path=new URL(url), body=JSON.parse(options.body??'null');
  if(path.pathname.endsWith('portal_rate_limit')) return Response.json(true);
@@ -71,7 +72,12 @@ globalThis.fetch=async (url,options)=>{
    submission ??= { quiz_id: id, student_id:memberId, score:body.p_score, answers:body.p_answers, submitted_at:'2026-12-09T12:00:00Z' };
    return Response.json(submission.score);
  }
- if(path.pathname.endsWith('sendMessage')) {messages.push(body);return Response.json({ok:true});}
+ if(path.pathname.endsWith('sendMessage')) {
+   messages.push(body);
+   const failure = telegramFailures.shift();
+   if (failure instanceof Error) throw failure;
+   return failure ?? Response.json({ok:true});
+ }
  throw Error(path.href);
 };
 assert.equal(endOfQuizDate('2026-11-14'),'2026-11-14T20:30:00.000Z');
@@ -175,6 +181,25 @@ assert.equal((await quizAction('quiz:finalize',{id},teacher)).alreadyConfirmed,t
 assert.equal(messages.length,2);
 assert.match(messages.at(-1).text,/نمرهٔ نهایی آزمون/);
 await assert.rejects(quizAction('quiz:grade',{id,studentId:memberId,grades:[11]},teacher),{status:409});
+assert.equal(messages.at(-1).protect_content,true);
+assert.equal(messages.at(-1).reply_markup.inline_keyboard[0][0].url,'https://ieaum.ir/panel/?report=1&quiz=' + id);
+
+quiz.results_confirmed_at = undefined;
+telegramFailures = [Response.json({ok:false,error_code:429,parameters:{retry_after:1}},{status:429})];
+const beforeRetry = messages.length;
+assert.equal((await quizAction('quiz:finalize',{id},teacher)).delivery.sent,1);
+assert.equal(messages.length,beforeRetry+2);
+assert.deepEqual(messages.slice(-2)[0],messages.at(-1));
+
+quiz.results_confirmed_at = undefined;
+telegramFailures = [new DOMException('Simulated timeout','TimeoutError')];
+const beforeTimeout = messages.length;
+const timeout = (await quizAction('quiz:finalize',{id},teacher)).delivery;
+assert.equal(timeout.failed,1);
+assert.match(timeout.failures[0].reason,/تأیید ارسال را برنگرداند/);
+assert.equal((await quizAction('quiz:finalize',{id},teacher)).alreadyConfirmed,true);
+assert.equal(messages.length,beforeTimeout+1);
+
 quiz.deadline_at = '2026-01-01T00:00:00Z';
 await assert.rejects(quizAction('quiz:report',{id},student),{status:410});
 console.log('Quiz delivery links, grading, teacher-private student groups, and owner creation and moderation verified.');

@@ -116,7 +116,27 @@ export async function studentGroups(action: string, body: Record<string, unknown
   return { group };
 }
 
-async function quizNotice(audience: string[], makeText: (username: string) => string, link: {text: string; url: string}, protectContent = false) {
+const finalGradeTelegramTimeoutMs = 10_000;
+
+async function sendFinalGrade(message: object) {
+  const deadline = Date.now() + finalGradeTelegramTimeoutMs;
+  try {
+    await telegram('sendMessage', message, finalGradeTelegramTimeoutMs);
+  } catch (error) {
+    // A transport failure can happen after Telegram accepts the message.
+    // Retry once only when Telegram explicitly says the message was rate limited.
+    if (!(error instanceof TelegramDeliveryError) || !error.rejected || error.status !== 429 ||
+      error.retryAfter === undefined || !Number.isInteger(error.retryAfter) || error.retryAfter < 1 || error.retryAfter > 2) throw error;
+    const delay = error.retryAfter * 1000;
+    if (deadline - Date.now() - delay < 1000) throw error;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    const remaining = deadline - Date.now();
+    if (remaining < 1000) throw error;
+    await telegram('sendMessage', message, remaining);
+  }
+}
+
+async function quizNotice(audience: string[], makeText: (username: string) => string, link: {text: string; url: string}, kind: 'invitation' | 'final-grade' = 'invitation') {
   const students = new Map((await activeStudents(audience, ',telegram_id')).map(student => [student.username, student]));
   const failures: { username: string; name?: string; reason: string }[] = [];
   const contacts = audience.flatMap(username => {
@@ -130,13 +150,19 @@ async function quizNotice(audience: string[], makeText: (username: string) => st
     if (index) await new Promise(resolve => setTimeout(resolve, 1050));
     await Promise.all(contacts.slice(index, index + 25).map(async student => {
       try {
-        await telegram('sendMessage', {chat_id:student.telegram_id, text:makeText(student.username), ...(protectContent ? {protect_content:true} : {}), reply_markup:{inline_keyboard:[[link]]}});
+        const message = {chat_id:student.telegram_id, text:makeText(student.username), reply_markup:{inline_keyboard:[[link]]}};
+        if (kind === 'final-grade') await sendFinalGrade({...message,protect_content:true});
+        else await telegram('sendMessage',message);
         sent++;
       } catch (error) {
         const code = error instanceof TelegramDeliveryError ? error.status : 0;
+        const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+        if (kind === 'final-grade') console.warn('quiz-final-grade-delivery', code || (timedOut ? 'timeout' : 'transport'));
         failures.push({username:student.username,name:`${student.first_name} ${student.last_name}`,reason:
           code === 403 ? 'کاربر ربات را مسدود کرده یا گفت‌وگو در دسترس نیست.' : code === 400 ? 'گفت‌وگو پیدا نشد. دانشجو باید ربات را باز کند.'
-            : code === 429 ? 'تلگرام به سقف درخواست‌ها رسیده است.' : 'ارتباط با تلگرام برقرار نشد یا نتیجهٔ ارسال مشخص نیست.'});
+            : code === 429 ? 'تلگرام به سقف درخواست‌ها رسیده است.' : timedOut && kind === 'final-grade'
+              ? 'تلگرام در مهلت مقرر تأیید ارسال را برنگرداند. وضعیت دریافت مشخص نیست.'
+              : 'ارتباط با تلگرام برقرار نشد یا نتیجهٔ ارسال مشخص نیست.'});
       }
     }));
   }
@@ -431,7 +457,7 @@ async function handleQuizAction(action: string, body: Record<string, unknown>, p
       return quizNotice([...scores.keys()], username => {
         const score = scores.get(username)!;
         return `نمرهٔ نهایی آزمون «${quiz.title}»\n${score.score.toLocaleString('fa-IR')} از ${score.maxScore.toLocaleString('fa-IR')}`;
-      }, {text:'کارنامه آزمون‌های من',url:'https://ieaum.ir/panel/?report=1&quiz=' + id},true);
+      }, {text:'کارنامه آزمون‌های من',url:'https://ieaum.ir/panel/?report=1&quiz=' + id},'final-grade');
     });
     const delivery = await saveQuizDelivery(quiz,'result_delivery',messages);
     return {confirmed:true,delivery};
