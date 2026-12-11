@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { controlCenterQuizAction, quizAction } from '../server/portal-quizzes.ts';
-import { quizMaxScore } from '../quiz-questions.ts';
+import { quizGenerationBodyBytes, quizGenerationSettings, quizMaxScore, quizNumber, quizSourceBytes } from '../quiz-questions.ts';
 
 Object.assign(process.env, {
   SUPABASE_URL: 'https://test.example', SUPABASE_SECRET_KEY: 'fixture',
@@ -16,6 +16,7 @@ const questions = [
   { type:'written', prompt:'روش محاسبه را شرح دهید.', options:[], correct:-1, modelAnswer:'پاسخ نمونه', weight:12 },
 ];
 let status = 200, call, calls = 0, output = questions;
+let attempts: (number | Error)[] = [];
 globalThis.fetch = async (target, options) => {
   const url = new URL(target);
   if (url.pathname.endsWith('/portal_rate_limit')) return Response.json(true);
@@ -25,8 +26,15 @@ globalThis.fetch = async (target, options) => {
   assert.equal(url.search, '');
   calls++;
   call = JSON.parse(options.body);
-  return Response.json({ status:'completed', steps:[{type:'model_output',content:[{type:'text',text:JSON.stringify({questions:output})}]}] }, { status });
+  const attempt = attempts.shift() ?? status;
+  if (attempt instanceof Error) throw attempt;
+  return Response.json({ status:'completed', steps:[{type:'model_output',content:[{type:'text',text:JSON.stringify({questions:output})}]}] }, { status: attempt });
 };
+assert.deepEqual(['۰٫۲۵','٠٫٥','۰.۷۵','1.25','۱٫۵','۱.۷۵'].map(quizNumber), [0.25, 0.5, 0.75, 1.25, 1.5, 1.75]);
+assert.ok(Number.isNaN(quizNumber('')));
+assert.ok(Number.isNaN(quizNumber('۱٫۰۰۱')));
+assert.equal(quizGenerationSettings(0,0,20).field,'question-count');
+assert.equal(quizGenerationSettings(1,1,0.01).field,'total-points');
 await assert.rejects(quizAction('quiz:generate',input,student),{status:403});
 await assert.rejects(quizAction('quiz:generate',{ ...input,description:'سه کلمه کافی' },teacher),{status:422});
 await assert.rejects(quizAction('quiz:generate',{ ...input,confirmShare:false },teacher),{status:422});
@@ -53,6 +61,12 @@ for (const [extension, data] of [
 }
 await assert.rejects(quizAction('quiz:generate',{ ...input,source:{extension:'exe',data:enc('bad')} },teacher),{status:422});
 await assert.rejects(quizAction('quiz:generate',{ ...input,source:{extension:'pdf',data:enc('bad')} },teacher),{status:422});
+const largeSource = Buffer.alloc(quizSourceBytes, 32);
+largeSource.write('%PDF-1.6');
+assert.ok(quizGenerationBodyBytes < 4_500_000);
+await quizAction('quiz:generate',{ ...input,description:'PDF',source:{extension:'pdf',data:largeSource.toString('base64')} },teacher);
+assert.equal(Buffer.from(call.input[0].data,'base64').length,quizSourceBytes);
+await assert.rejects(quizAction('quiz:generate',{ ...input,source:{extension:'pdf',data:Buffer.concat([largeSource,Buffer.from(' ')]).toString('base64')} },teacher),{status:413,field:'source'});
 output = [questions[0]];
 const choiceOnly = await quizAction('quiz:generate',{ ...input,writtenCount:0 },teacher);
 assert.equal(quizMaxScore(choiceOnly.questions),18.5);
@@ -61,8 +75,20 @@ assert.equal(choiceSchema.minItems, 1);
 assert.equal(choiceSchema.maxItems, 1);
 assert.deepEqual(choiceSchema.items.properties.type.enum, ['choice']);
 await assert.rejects(quizAction('quiz:generate',input,teacher),{status:502});
+output = questions;
+let previousCalls = calls;
+attempts = [503, 200];
+const recovered = await quizAction('quiz:generate',{ ...input,totalPoints:1.75 },teacher);
+assert.equal(quizMaxScore(recovered.questions),1.75);
+assert.equal(calls,previousCalls+2);
+previousCalls = calls;
+attempts = [new DOMException('Time expired','TimeoutError'), 200];
+await quizAction('quiz:generate',input,teacher);
+assert.equal(calls,previousCalls+2);
 status=429;
-await assert.rejects(quizAction('quiz:generate',input,teacher),{status:429});
+previousCalls = calls;
+await assert.rejects(quizAction('quiz:generate',input,teacher),{status:429,code:'quiz-ai-quota'});
+assert.equal(calls,previousCalls+1);
 process.env.GEMINI_QUIZ_ENABLED='false';
 await assert.rejects(quizAction('quiz:generate',input,teacher),{status:503});
 console.log('Verified Gemini input validation, source formats, weighted score totals, response validation, errors and role checks using a mocked provider.');
