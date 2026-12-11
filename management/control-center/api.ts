@@ -1,4 +1,4 @@
-import { quizBodyQuery } from '../../portal/quiz-questions';
+import { quizBodyQuery, quizGenerationTransportMessage } from '../../portal/quiz-questions';
 import type { AdminAccess } from '../../portal/admin-permissions';
 import { controlCenterEndpoint } from '../../portal/control-center';
 
@@ -41,7 +41,8 @@ async function request(data: Record<string, unknown>, signal?: AbortSignal) {
     if (!root.aborted && (response.status === 401 || error?.code === 'control-center-access')) {
       window.dispatchEvent(new Event('control-center:check'));
     }
-    throw new ControlCenterError(error?.error ?? 'دریافت اطلاعات انجام نشد.',response.status,error?.field,error?.code);
+    throw new ControlCenterError(error?.error ?? quizGenerationTransportMessage(data.action, response.status)
+      ?? 'دریافت اطلاعات انجام نشد.',response.status,error?.field,error?.code);
   }
   return response;
 }
