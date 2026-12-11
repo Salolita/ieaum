@@ -10,6 +10,7 @@ export const sitePermissions = {
   andaz:'گزارش انداز برانداز', talent:'مشاهدهٔ استعدادتو', 'talent.edit':'افزودن موضوع استعداد و علاقه',
   notes:'مشاهدهٔ تنظیمات جزوه‌خونه', 'notes.edit':'ویرایش لینک جزوه‌خونه', menchak:'جلسات، نتایج و رنکینگ منچک',
   telegram:'وضعیت ربات و ارسال‌ها', reports:'گزارش‌ها و خروجی‌ها', health:'سلامت سرویس‌ها',
+  'telegram.broadcast':'ارسال اطلاع‌رسانی به دانشجویان انتخابی',
   'legacy.rooms':'مدیریت IEAUM · ارائه‌ها', 'legacy.rooms.edit':'مدیریت IEAUM · تغییر و حذف ارائه‌ها',
   'legacy.report':'مدیریت IEAUM · گزارش خروج', 'legacy.andaz':'مدیریت IEAUM · انداز برانداز',
   'legacy.quizzes':'مدیریت IEAUM · آزمون‌ها',

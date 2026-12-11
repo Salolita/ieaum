@@ -2,6 +2,7 @@ import { type AdminAccess } from '../../portal/admin-permissions';
 import { useState } from 'react';
 import type { ControlActivity, ControlMetric, ControlRange, ControlUsageTime } from '../../portal/control-center';
 import { QuizPanel } from '../../portal/client/components/QuizPanel';
+import { SelectedAnnouncement } from './selected-announcement';
 import { api, errorMessage } from './api';
 import { ContentPage } from './content';
 import { AccountPage, CommentsPage, PresentationsPage } from './operations';
@@ -243,6 +244,7 @@ export function DashboardPage({section,query,navigate,exports,rights}: {section:
     case 'notes':return <NotesPage editable={allowed('notes.edit')}/>;
     case 'menchak':return <MenchakPage/>;
     case 'telegram':return <TelegramPage/>;
+    case 'telegram.broadcast':return <SelectedAnnouncement/>;
     case 'reports':return <div className="cc-stack">
       <div className="cc-grid">
         <article className="cc-card cc-stack"><h2>CSV حضور در ارائه</h2><p>ارائه را انتخاب کنید و خروجی فهرست شرکت‌کنندگان را بگیرید.</p><a className="cc-button" href={path('presentations')}>ارائه‌طوری</a></article>

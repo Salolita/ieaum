@@ -7,7 +7,7 @@ export const navigation = [
   {label:'آموزش و کلاس', routes:[['numeralab','نامرالب'],['presentations','ارائه‌طوری'],['live-code','اجرای زنده کد'],
     ['quizzes','مدیریت آزمون‌ها'],['departures','گزارش خروج از جلسه']]},
   {label:'خدمات دانشجویی', routes:[['andaz','انداز برانداز'],['talent','استعدادتو'],['notes','جزوه‌خونه'],['menchak','منچک']]},
-  {label:'ارتباط و عملیات', routes:[['telegram','ربات تلگرام و اطلاع‌رسانی'],['reports','گزارش‌ها و خروجی‌ها'],['health','سلامت سرویس‌ها']]},
+  {label:'ارتباط و عملیات', routes:[['telegram','ربات تلگرام و اطلاع‌رسانی'],['telegram.broadcast','اطلاع‌رسانی انتخابی'],['reports','گزارش‌ها و خروجی‌ها'],['health','سلامت سرویس‌ها']]},
 ] as const;
 export type Section = typeof navigation[number]['routes'][number][0];
 export const titles = new Map<string,string>(navigation.flatMap(group => group.routes.map(([key,title]) => [key,title])));

@@ -6,6 +6,7 @@ import { formatQuizTime, quizDate } from '../utils/quiz-time';
 import {QuizStudentPicker, quizButton as button, quizInput as input, studentNames, type QuizStudent as Student} from './QuizStudentPicker';
 import { quizMaxScore, quizNumber, quizQuestionLimit, validQuizPoints, type QuizQuestion } from '../../quiz-questions';
 import { QuizAiDesigner } from './QuizAiDesigner';
+import { QuizDeliveryReport, QuizFeedback, QuizStudentReport, QuizTeacherReview, QuizTimer, type QuizDelivery } from './QuizReview';
 
 interface Quiz {
   id: string; title: string; content: QuizQuestion[]; published: boolean; audience?: string[];
@@ -14,15 +15,12 @@ interface Quiz {
   portal_profiles?: { first_name: string; last_name: string };
   quiz_version?: string;
   notify_telegram?: boolean;
+  invitation_delivery?: QuizDelivery;
+  result_delivery?: QuizDelivery;
+  reviewExpiresAt?: number | null;
 }
 interface Score { score: number; pending?: boolean; maxScore?: number; choiceMax?: number }
-interface Result extends Score {
-  studentId?: string;
-  submitted_at: string;
-  portal_profiles: { first_name: string; last_name: string; student_number?: string | null };
-  written?: { prompt: string; answer: string; modelAnswer: string; points: number; grade?: number }[];
-}
-type Delivery = { delivery?: { sent: number; unlinked: number; failed: number; inactive: number } | null; notificationsSkipped?: boolean };
+type Delivery = { delivery?: QuizDelivery | null; notificationsSkipped?: boolean };
 const maxScore = (quiz: Quiz) => quiz.maxScore ?? (quiz.content.length ? quizMaxScore(quiz.content) : quiz.questionCount ?? 0);
 const scoreText = (score: Score, quiz: Quiz) => score.pending
   ? `نمرهٔ تستی: ${score.score} از ${score.choiceMax ?? 0} · در انتظار تصحیح تشریحی`
@@ -45,13 +43,16 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
   const lastReport = useRef({ id: '', time: 0 });
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [scores, setScores] = useState<Record<string, Score>>({});
-  const [results, setResults] = useState<{ id: string; rows: Result[] }>();
+  const [review,setReview] = useState<{id:string;mode:'results'|'grading'}>();
+  const [cardFeedback,setCardFeedback] = useState<{id:string;message:string;error?:boolean}>();
+  const [attemptFeedback,setAttemptFeedback] = useState<{id:string;message:string;error?:boolean}>();
   const [template, setTemplate] = useState<QuizQuestion[]>(() => [blankQuestion(), blankQuestion()]);
   const count = template.length;
   const [title, setTitle] = useState('');
   const [editing, setEditing] = useState<Quiz | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [view, setView] = useState<'quizzes' | 'students' | 'grades' | 'groups'>('quizzes');
+  const [view, setView] = useState<'quizzes' | 'students' | 'grades' | 'groups' | 'report'>(()=>
+    role === 'student' && new URLSearchParams(location.search).get('report') === '1' ? 'report' : 'quizzes');
   const [foundStudents, setFoundStudents] = useState<Student[]>();
   const [audience, setAudience] = useState('');
   const [groups, setGroups] = useState<Group[]>();
@@ -93,13 +94,13 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
   useEffect(() => { load().catch((error: Error) => setError(error.message)); }, []);
   useEffect(() => {
     if (focusedLink.current || !linkedQuiz || !quizzes.some(quiz => quiz.id === linkedQuiz)) return;
-    const card = document.getElementById('quiz-' + linkedQuiz);
+    const card = document.getElementById((view === 'report' ? 'quiz-report-' : 'quiz-') + linkedQuiz);
     if (card) {
       focusedLink.current = true;
       card.focus({preventScroll:true});
       card.scrollIntoView({block:'start'});
     }
-  }, [linkedQuiz, quizzes]);
+  }, [linkedQuiz, quizzes, view]);
   useEffect(() => {
     if (role === 'teacher' && (view === 'groups' || editorOpen) && !groups) void loadGroups();
   }, [role, view, editorOpen]);
@@ -144,6 +145,19 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
     setBusy(true);
     try { await action(); } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
+  }
+
+  function openReview(id:string, mode:'results'|'grading') {
+    if (editing) resetEditor();
+    setReview(previous=>previous?.id===id&&previous.mode===mode?undefined:{id,mode});
+  }
+
+  async function performForQuiz(id:string, action:()=>Promise<string|void>, student = false) {
+    const feedback = student ? setAttemptFeedback : setCardFeedback;
+    feedback(undefined); setBusy(true);
+    try {const message = await action(); if (message) feedback({id,message});}
+    catch(error) {feedback({id,message:error instanceof Error?error.message:'عملیات انجام نشد.',error:true});}
+    finally {setBusy(false);}
   }
 
   function create(event: FormEvent<HTMLFormElement>) {
@@ -230,76 +244,7 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
   const graded = quizzes.filter((quiz) => scores[quiz.id] !== undefined);
   const selected = studentNames(audience);
   const now = clock + clockOffset;
-  return <section className="space-y-4" aria-labelledby="quiz-heading">
-    <nav aria-label="بخش‌های پنل" className="account-quiz-nav flex flex-wrap gap-2">
-      <button type="button" className={button} aria-pressed={view === 'quizzes'} onClick={() => setView('quizzes')}>آزمون‌ها</button>
-      {role === 'teacher'
-        ? <>
-          <button type="button" className={button} aria-pressed={view === 'students'} onClick={() => setView('students')}>دانشجویان</button>
-          <button type="button" className={button} aria-pressed={view === 'groups'} onClick={() => setView('groups')}>گروه‌های دانشجویی</button>
-        </>
-        : <button type="button" className={button} aria-pressed={view === 'grades'} onClick={() => setView('grades')}>نمره‌های من</button>}
-    </nav>
-    <h2 id="quiz-heading" className="account-quiz-heading text-lg font-bold">{view === 'groups' ? 'گروه‌های دانشجویی' : view === 'students' ? 'دانشجویان آزمون‌های من' : view === 'grades' ? 'نمره‌های من' : 'آزمون‌ها'}</h2>
-    {error && <p role="alert" className="text-rose-700">{error}</p>}
-    {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-700">{notice}</p>}
-    {view === 'groups' && role === 'teacher' && <div className="quiz-form">
-      {groupError ? <div className="flex flex-wrap gap-3 items-center">
-        <p role="alert">{groupError}</p><button type="button" className={button} onClick={() => void loadGroups()}>تلاش دوباره</button>
-      </div> : <>
-        <div>{canEdit&&<button type="button" className={button} onClick={() => setGroupDraft({name:'',names:[]})}>ساخت گروه</button>}</div>
-        {groups?.length ? <ul className="quiz-form">{groups.map(group => <li key={group.id} className="quiz-group rounded-lg border border-slate-200 p-3">
-          <strong>{group.name}</strong>
-          <button type="button" className={button} disabled={busy||!canEdit} onClick={() => void perform(async () => {
-            setGroupDraft(await groupMembers(group.id));
-          })}>ویرایش گروه</button>
-        </li>)}</ul> : <p>{groups ? 'هنوز گروهی ایجاد نشده است.' : 'در حال دریافت گروه‌ها…'}</p>}
-      </>}
-      {groupDraft && <form className="quiz-form rounded-xl border border-slate-200 p-4" onSubmit={event => {
-        event.preventDefault();
-        void perform(async () => {
-          await portal({action:'quiz:group-save',id:groupDraft.id,name:groupDraft.name,audience:groupDraft.names.join(', ')});
-          setGroupDraft(undefined);
-          await loadGroups();
-          setNotice('گروه دانشجویی ذخیره شد.');
-        });
-      }}>
-        <label className="quiz-field">نام گروه<input className={input} required maxLength={80} value={groupDraft.name}
-          onChange={event => setGroupDraft({...groupDraft,name:event.target.value})}/></label>
-        <QuizStudentPicker selected={groupDraft.names} onChange={names => setGroupDraft({...groupDraft,names})} management={management} request={request}/>
-        <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={busy || !groupDraft.names.length}>ذخیرهٔ گروه</button>
-          <button className={button} type="button" onClick={() => setGroupDraft(undefined)}>انصراف</button>
-        </div>
-      </form>}
-    </div>}
-    {view === 'students' && role === 'teacher' && <>
-      <form className="space-y-2" onSubmit={(event) => {
-        event.preventDefault();
-        const search = new FormData(event.currentTarget).get('search');
-        setFoundStudents(undefined);
-        void perform(async () => setFoundStudents((await portal<{ students: Student[] }>({ action: 'quiz:students', search })).students));
-      }}>
-        <label className="quiz-field">نام، نام کاربری یا شمارهٔ دانشجویی<input name="search" required dir="auto" className={input} maxLength={80} /></label>
-        <button className={button} disabled={busy}>یافتن دانشجو</button>
-      </form>
-      {foundStudents?.length === 0 && <p>دانشجوی فعالی با این مشخصات پیدا نشد.</p>}
-      {foundStudents?.map(student => <div key={student.username} className="rounded-lg bg-slate-50 p-3">
-        <p>{student.first_name} {student.last_name} · <bdi>{student.username}</bdi>{student.student_number && <> · <bdi>{student.student_number}</bdi></>}</p>
-        <button type="button" className={button} onClick={() => {
-          setAudience((value) => [...new Set([...value.split(/[\s,،]+/).filter(Boolean), student.username])].join(', '));
-          setView('quizzes'); setEditorOpen(true);
-        }}>{editing ? 'افزودن به پیش‌نویس در حال ویرایش' : 'افزودن به آزمون جدید'}</button>
-      </div>)}
-      {enrolled.length ? <ul className="space-y-2">{enrolled.map((name) => <li className="rounded-lg bg-slate-50 p-3" key={name}>
-        <bdi>{name}</bdi> · {quizzes.filter((quiz) => quiz.audience?.includes(name)).map((quiz) => quiz.title).join('، ')}
-      </li>)}</ul> : <p className="text-slate-600">هنوز دانشجویی به آزمون‌های شما اضافه نشده است.</p>}
-    </>}
-    {view === 'grades' && role === 'student' && (graded.length ? <ul className="space-y-2">{graded.map((quiz) =>
-      <li key={quiz.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3">
-        <span>{quiz.title}</span><strong>{scoreText(scores[quiz.id], quiz)}</strong>
-      </li>)}</ul> : <p className="text-slate-600">هنوز نمره‌ای ثبت نشده است.</p>)}
-    {role === 'teacher' && (canCreate || Boolean(editing)) && <details hidden={view !== 'quizzes'} open={editorOpen} onToggle={event => setEditorOpen(event.currentTarget.open)}
+  const editor = role === 'teacher' && (canCreate || Boolean(editing)) && <details hidden={view !== 'quizzes'} open={editorOpen} onToggle={event => setEditorOpen(event.currentTarget.open)}
       className="rounded-xl border border-slate-200 p-4">
       <summary className="cursor-pointer font-bold">{editing ? 'ویرایش آزمون' : 'ساخت آزمون جدید'}</summary>
       <form className="mt-4 quiz-form" ref={editorForm} onSubmit={create} key={formVersion}
@@ -373,7 +318,82 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
           {editing && <button type="button" className={button} disabled={busy || generating} onClick={resetEditor}>انصراف از ویرایش</button>}
         </div>
       </form>
-    </details>}
+    </details>;
+  return <section className="space-y-4" aria-labelledby="quiz-heading">
+    <nav aria-label="بخش‌های پنل" className="account-quiz-nav flex flex-wrap gap-2">
+      <button type="button" className={button} aria-pressed={view === 'quizzes'} onClick={() => setView('quizzes')}>آزمون‌ها</button>
+      {role === 'teacher'
+        ? <>
+          <button type="button" className={button} aria-pressed={view === 'students'} onClick={() => setView('students')}>دانشجویان</button>
+          <button type="button" className={button} aria-pressed={view === 'groups'} onClick={() => setView('groups')}>گروه‌های دانشجویی</button>
+        </>
+        : <><button type="button" className={button} aria-pressed={view === 'grades'} onClick={() => setView('grades')}>نمره‌های من</button>
+          <button type="button" className={button} aria-pressed={view === 'report'} onClick={() => setView('report')}>کارنامه آزمون‌های من</button></>}
+    </nav>
+    <h2 id="quiz-heading" className="account-quiz-heading text-lg font-bold">{view === 'groups' ? 'گروه‌های دانشجویی' : view === 'students' ? 'دانشجویان آزمون‌های من' : view === 'report' ? 'کارنامه آزمون‌های من' : view === 'grades' ? 'نمره‌های من' : 'آزمون‌ها'}</h2>
+    {error && <p role="alert" className="text-rose-700">{error}</p>}
+    {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-700">{notice}</p>}
+    {view === 'groups' && role === 'teacher' && <div className="quiz-form">
+      {groupError ? <div className="flex flex-wrap gap-3 items-center">
+        <p role="alert">{groupError}</p><button type="button" className={button} onClick={() => void loadGroups()}>تلاش دوباره</button>
+      </div> : <>
+        <div>{canEdit&&<button type="button" className={button} onClick={() => setGroupDraft({name:'',names:[]})}>ساخت گروه</button>}</div>
+        {groups?.length ? <ul className="quiz-form">{groups.map(group => <li key={group.id} className="quiz-group rounded-lg border border-slate-200 p-3">
+          <strong>{group.name}</strong>
+          <button type="button" className={button} disabled={busy||!canEdit} onClick={() => void perform(async () => {
+            setGroupDraft(await groupMembers(group.id));
+          })}>ویرایش گروه</button>
+        </li>)}</ul> : <p>{groups ? 'هنوز گروهی ایجاد نشده است.' : 'در حال دریافت گروه‌ها…'}</p>}
+      </>}
+      {groupDraft && <form className="quiz-form rounded-xl border border-slate-200 p-4" onSubmit={event => {
+        event.preventDefault();
+        void perform(async () => {
+          await portal({action:'quiz:group-save',id:groupDraft.id,name:groupDraft.name,audience:groupDraft.names.join(', ')});
+          setGroupDraft(undefined);
+          await loadGroups();
+          setNotice('گروه دانشجویی ذخیره شد.');
+        });
+      }}>
+        <label className="quiz-field">نام گروه<input className={input} required maxLength={80} value={groupDraft.name}
+          onChange={event => setGroupDraft({...groupDraft,name:event.target.value})}/></label>
+        <QuizStudentPicker selected={groupDraft.names} onChange={names => setGroupDraft({...groupDraft,names})} management={management} request={request}/>
+        <div className="flex flex-wrap gap-2">
+          <button className={button} disabled={busy || !groupDraft.names.length}>ذخیرهٔ گروه</button>
+          <button className={button} type="button" onClick={() => setGroupDraft(undefined)}>انصراف</button>
+        </div>
+      </form>}
+    </div>}
+    {view === 'students' && role === 'teacher' && <>
+      <form className="space-y-2" onSubmit={(event) => {
+        event.preventDefault();
+        const search = new FormData(event.currentTarget).get('search');
+        setFoundStudents(undefined);
+        void perform(async () => setFoundStudents((await portal<{ students: Student[] }>({ action: 'quiz:students', search })).students));
+      }}>
+        <label className="quiz-field">نام، نام کاربری یا شمارهٔ دانشجویی<input name="search" required dir="auto" className={input} maxLength={80} /></label>
+        <button className={button} disabled={busy}>یافتن دانشجو</button>
+      </form>
+      {foundStudents?.length === 0 && <p>دانشجوی فعالی با این مشخصات پیدا نشد.</p>}
+      {foundStudents?.map(student => <div key={student.username} className="rounded-lg bg-slate-50 p-3">
+        <p>{student.first_name} {student.last_name} · <bdi>{student.username}</bdi>{student.student_number && <> · <bdi>{student.student_number}</bdi></>}</p>
+        <button type="button" className={button} onClick={() => {
+          setAudience((value) => [...new Set([...value.split(/[\s,،]+/).filter(Boolean), student.username])].join(', '));
+          setView('quizzes'); setEditorOpen(true);
+        }}>{editing ? 'افزودن به پیش‌نویس در حال ویرایش' : 'افزودن به آزمون جدید'}</button>
+      </div>)}
+      {enrolled.length ? <ul className="space-y-2">{enrolled.map((name) => <li className="rounded-lg bg-slate-50 p-3" key={name}>
+        <bdi>{name}</bdi> · {quizzes.filter((quiz) => quiz.audience?.includes(name)).map((quiz) => quiz.title).join('، ')}
+      </li>)}</ul> : <p className="text-slate-600">هنوز دانشجویی به آزمون‌های شما اضافه نشده است.</p>}
+    </>}
+    {view === 'grades' && role === 'student' && (graded.length ? <ul className="space-y-2">{graded.map((quiz) =>
+      <li key={quiz.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3">
+        <span>{quiz.title}</span><strong>{scoreText(scores[quiz.id], quiz)}</strong>
+      </li>)}</ul> : <p className="text-slate-600">هنوز نمره‌ای ثبت نشده است.</p>)}
+    {view === 'report' && role === 'student' && (graded.length ? <div className="quiz-form">{graded.map(quiz =>
+      <QuizStudentReport key={quiz.id} id={quiz.id} title={quiz.title} score={scoreText(scores[quiz.id],quiz)} request={portal}
+        closed={Boolean(quiz.deadline_at&&Date.parse(quiz.deadline_at)<=now)} expiresAt={quiz.reviewExpiresAt}/>)}</div>
+      : <p>هنوز آزمونی پاسخ نداده‌اید.</p>)}
+    {!editing && editor}
     {view === 'quizzes' && quizzes.length === 0 && <p className="text-slate-600">آزمونی برای نمایش وجود ندارد.</p>}
     {view === 'quizzes' && quizzes.map((quiz) => <article key={quiz.id} id={'quiz-' + quiz.id} tabIndex={linkedQuiz === quiz.id ? -1 : undefined}
       className="quiz-card space-y-3 rounded-xl border border-slate-200 p-4">
@@ -388,6 +408,7 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
         <div className="flex flex-wrap gap-2">
           {canEdit && (!quiz.published || management) &&
             <button className={button} disabled={busy} onClick={() => {
+              setReview(undefined); setCardFeedback(undefined);
               setEditing(quiz); setTitle(quiz.title); setAudience(quiz.audience?.join(', ') ?? ''); setTemplate(quiz.content);
               setFormVersion((version) => version + 1); setEditorOpen(true); setCreationError('');
               setNotifyTelegram(draftNotifications[quiz.id] ?? quiz.notify_telegram ?? true);
@@ -399,89 +420,68 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
               const checked = event.target.checked;
               setDraftNotifications(previous => ({ ...previous, [quiz.id]: checked }));
             }} />ارسال اعلان تلگرام</label>
-            <button className={button} disabled={busy || editing?.id === quiz.id} onClick={() => void perform(async () => {
+            <button className={button} disabled={busy || editing?.id === quiz.id} onClick={() => void performForQuiz(quiz.id,async () => {
               const delivery = await portal<Delivery>({ action: 'quiz:publish', id: quiz.id,
                 notifyTelegram: draftNotifications[quiz.id] ?? quiz.notify_telegram ?? true });
               await load();
-              setNotice(publicationMessage(delivery));
+              return publicationMessage(delivery);
             })}>انتشار آزمون</button>
           </>}
           {management && canEdit && <>
             <button className={button} disabled={busy} onClick={() => {
               if (!window.confirm('آزمون و همهٔ پاسخ‌های آن برای همیشه حذف شوند؟')) return;
-              void perform(async () => {
+              void performForQuiz(quiz.id,async () => {
                 await portal({ action: 'quiz:delete', id: quiz.id });
                 if (editing?.id === quiz.id) { setEditing(null); setEditorOpen(false); }
                 await load();
+                // The card is removed, so the confirmation belongs to the list.
                 setNotice('آزمون حذف شد.');
               });
             }}>حذف آزمون</button>
             <button className={button} disabled={busy} onClick={() => {
               if (!window.confirm('پاسخ‌ها و زمان‌های شروع پاک شوند و آزمون برای ویرایش یا انتشار دوباره به پیش‌نویس برگردد؟')) return;
-              void perform(async () => {
+              void performForQuiz(quiz.id,async () => {
                 await portal({ action: 'quiz:reset', id: quiz.id });
-                setResults(undefined);
+                setReview(undefined);
                 await load();
-                setNotice('آزمون بازنشانی شد و در پیش‌نویس‌ها قابل ویرایش است.');
+                return 'آزمون بازنشانی شد و در پیش‌نویس‌ها قابل ویرایش است.';
               });
             }}>بازنشانی آزمون</button>
           </>}
-          {management && canEdit && quiz.published && (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) &&
+          {canEdit && quiz.published && (!quiz.deadline_at || Date.parse(quiz.deadline_at) > Date.now()) &&
             <button className={button} disabled={busy} onClick={() => {
               if (!window.confirm('پاسخ‌گویی به این آزمون پایان یابد؟')) return;
-              void perform(async () => {
+              void performForQuiz(quiz.id,async () => {
                 await portal({ action: 'quiz:close', id: quiz.id });
                 await load();
-                setNotice('پاسخ‌گویی به آزمون بسته شد.');
+                return 'پاسخ‌گویی به آزمون بسته شد.';
               });
             }}>پایان پاسخ‌گویی</button>}
-          <button className={button} disabled={busy} onClick={() => void perform(async () => {
-            const data = await portal<{ results: Result[] }>({ action: 'quiz:results', id: quiz.id });
-            setResults({ id: quiz.id, rows: data.results });
-          })}>مشاهدهٔ نتایج</button>
+          <button type="button" className={button} disabled={busy} aria-expanded={review?.id===quiz.id&&review.mode==='results'}
+            onClick={()=>openReview(quiz.id,'results')}>مشاهدهٔ نتایج</button>
+          {quiz.published && quiz.content.some(question=>question.type==='written') && canEdit &&
+            <button type="button" className={button} disabled={busy} aria-expanded={review?.id===quiz.id&&review.mode==='grading'}
+              onClick={()=>openReview(quiz.id,'grading')}>تصحیح سوالات تشریحی</button>}
         </div>
-        {results?.id === quiz.id && (results.rows.length ? <ul className="space-y-2 text-sm">
-          {results.rows.map((row, index) => <li key={row.studentId ?? index} className="space-y-2">
-            <p>{row.portal_profiles.first_name} {row.portal_profiles.last_name}
-              {row.portal_profiles.student_number && <> · <bdi>{row.portal_profiles.student_number}</bdi></>} · {scoreText(row, quiz)}</p>
-            {!!row.written?.length && <details className="rounded-lg border border-slate-200 p-3">
-              <summary>پاسخ‌های تشریحی</summary>
-              <form className="mt-3 quiz-form" onSubmit={event => {
-                event.preventDefault();
-                const values = new FormData(event.currentTarget);
-                void perform(async () => {
-                  const grades = row.written?.map((_, question) => Number(values.get('grade-' + question)));
-                  await portal({ action: 'quiz:grade', id: quiz.id, studentId: row.studentId, grades });
-                  const data = await portal<{ results: Result[] }>({ action: 'quiz:results', id: quiz.id });
-                  setResults({ id: quiz.id, rows: data.results });
-                  setNotice('نمرهٔ پاسخ‌های تشریحی ثبت شد.');
-                });
-              }}>
-                {row.written.map((question, index) => <fieldset className="space-y-2" key={index}>
-                  <legend>{question.prompt}</legend>
-                  {question.modelAnswer && <p className="whitespace-pre-wrap">پاسخ نمونه: {question.modelAnswer}</p>}
-                  <p className="whitespace-pre-wrap">پاسخ دانشجو: {question.answer || 'بدون پاسخ'}</p>
-                  <label className="quiz-field">نمره از {question.points}
-                    <input className={input} name={'grade-' + index} type="number" required min="0" max={question.points} step="0.01"
-                      readOnly={!canEdit} defaultValue={question.grade} /></label>
-                </fieldset>)}
-                {canEdit && <button className={button} disabled={busy}>ثبت تصحیح تشریحی</button>}
-              </form>
-            </details>}
-          </li>)}
-        </ul> : <p>هنوز پاسخی ثبت نشده است.</p>)}
+        {editing?.id===quiz.id && editor}
+        <QuizFeedback value={cardFeedback?.id===quiz.id?cardFeedback:undefined}/>
+        {review?.id===quiz.id && <QuizTeacherReview key={quiz.id+':'+review.mode} id={quiz.id} mode={review.mode} request={portal}
+          closed={Boolean(quiz.deadline_at&&Date.parse(quiz.deadline_at)<=Date.now())} canEdit={canEdit} onConfirmed={()=>load()}/>}
+        <QuizDeliveryReport title="تحویل اعلان آزمون" delivery={quiz.invitation_delivery}/>
+        <QuizDeliveryReport title="تحویل پیام نمرهٔ نهایی" delivery={quiz.result_delivery}/>
       </> : scores[quiz.id] !== undefined ? <p>{scores[quiz.id].pending ? '' : 'نمرهٔ ثبت‌شده: '}{scoreText(scores[quiz.id], quiz)}</p>
         : (quiz.deadline_at && Date.parse(quiz.deadline_at) <= now) || (quiz.expiresAt && Date.parse(quiz.expiresAt) <= now)
           ? <p>مهلت پاسخ‌گویی تمام شده است.</p>
         : quiz.duration_minutes && !quiz.expiresAt ? <div className="space-y-2">
           <p>{quiz.questionCount?.toLocaleString('fa-IR')} سؤال. شمارش زمان با زدن دکمه شروع می‌شود.</p>
-          <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
+          <button type="button" className={button} disabled={busy} onClick={() => void performForQuiz(quiz.id,async () => {
             const data = await portal<{ expiresAt: string; serverNow: number; content: QuizQuestion[] }>({ action: 'quiz:start', id: quiz.id, version: quiz.quiz_version });
             void portal({action:'service:opened',target:'quizzes'}).catch(() => {});
             selectedQuiz.current = quiz.id;
             setClockOffset(data.serverNow - Date.now());
             setQuizzes((previous) => previous.map((item) => item.id === quiz.id ? { ...item, expiresAt: data.expiresAt, content: data.content } : item));
-          })}>شروع آزمون</button>
+          },true)}>شروع آزمون</button>
+          <QuizFeedback value={attemptFeedback?.id===quiz.id?attemptFeedback:undefined}/>
         </div> :
         <form className="space-y-3" onFocus={() => {
           if (selectedQuiz.current !== quiz.id) void portal({action:'service:opened',target:'quizzes'}).catch(() => {});
@@ -489,21 +489,24 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
         }} onSubmit={(event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
-          void perform(async () => {
+          void performForQuiz(quiz.id,async () => {
             const score = await portal<Score>({ action: 'quiz:submit', id: quiz.id, version: quiz.quiz_version,
               answers: quiz.content.map((question, index) => question.type === 'written'
                 ? String(data.get(`answer-${index}`) ?? '').trim() : Number(data.get(`answer-${index}`))) });
             setScores((previous) => ({ ...previous, [quiz.id]: score }));
-          });
+          },true);
         }}>
-          {quiz.expiresAt && <p role="timer">زمان باقی‌مانده {Math.ceil(Math.max(0, Date.parse(quiz.expiresAt) - now) / 1000).toLocaleString('fa-IR')} ثانیه</p>}
-          {quiz.content.map((question, index) => <fieldset className="rounded-lg bg-slate-50 p-3" key={index}>
-            <legend>{index + 1}. {question.prompt}{question.points !== undefined ? ` (${question.points} نمره)` : ''}</legend>
+          {(quiz.expiresAt || quiz.deadline_at) && <QuizTimer expiresAt={Math.min(quiz.expiresAt?Date.parse(quiz.expiresAt):Infinity,
+            quiz.deadline_at?Date.parse(quiz.deadline_at):Infinity)} now={now} durationMinutes={quiz.duration_minutes}/>}
+          {quiz.content.map((question, index) => <fieldset className="quiz-question" key={index}>
+            <legend>سؤال {(index + 1).toLocaleString('fa-IR')}{question.points !== undefined ? ` · ${question.points.toLocaleString('fa-IR')} نمره` : ''}</legend>
+            <p className="quiz-answer-text"><strong>{question.prompt}</strong></p>
             {question.type === 'written' ? <label className="quiz-field">پاسخ تشریحی
               <textarea className={input} name={`answer-${index}`} maxLength={1200} rows={4} /></label>
-              : question.options.map((option, value) => <label className="my-2 flex items-center gap-2" key={value}><input type="radio" name={`answer-${index}`} value={value} required />{option}</label>)}
+              : question.options.map((option, value) => <label className="quiz-choice" key={value}><input type="radio" name={`answer-${index}`} value={value} required /><span>{option}</span></label>)}
           </fieldset>)}
           <button className={button} disabled={busy}>ثبت پاسخ</button>
+          <QuizFeedback value={attemptFeedback?.id===quiz.id?attemptFeedback:undefined}/>
         </form>}
     </article>)}
     {management && view === 'quizzes' && (moreQuizzes || quizOffset > 0) && <div className="flex flex-wrap gap-2">
