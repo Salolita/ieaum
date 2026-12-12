@@ -1,10 +1,11 @@
+import { StudentAccountOverlay } from './student-account';
 import { useEffect, useRef, useState } from 'react';
 import type { ControlRow } from '../../portal/control-center';
 import { attendanceAccountStatus, attendanceDuration, attendanceStatus, type ManagedAttendee } from '../../portal/client/utils/erae-attendance';
 import { api, downloadCsv, errorMessage } from './api';
 import { ActionBox, LoadState, Notice, PagedTable, Rows, rangeOptions, useData, type Filter } from './widgets';
 
-const userFields = ['نام','نام کاربری','شمارهٔ دانشجویی','نوع حساب','وضعیت بررسی','وضعیت حساب','تلگرام','زمان درخواست'];
+const userFields = ['نام و نام خانوادگی','نام کاربری','شمارهٔ دانشجویی','نوع حساب','وضعیت بررسی','وضعیت حساب','تلگرام','زمان درخواست'];
 const roleFilter:Filter = {key:'role',label:'نوع حساب',options:[['student','دانشجو'],['teacher','استاد']]};
 const accountSearch:Filter = {key:'search',label:'نام، نام کاربری یا شمارهٔ دانشجویی',type:'search'};
 const operations:Record<string,string> = {enable:'فعال‌سازی',disable:'غیرفعال‌سازی',delete:'حذف دائمی',
@@ -13,8 +14,9 @@ type FormAction = {row:ControlRow;command:string};
 const deliveryText = (delivery?:string) => delivery==='sent'?' اعلان تلگرام ارسال شد.' : delivery==='failed'?' تغییر ثبت شد و ارسال اعلان ناموفق بود.'
   : delivery==='unlinked'?' حساب به تلگرام متصل نیست.':'';
 
-export function AccountPage({review,editable=true}: {review:boolean;editable?:boolean}) {
+export function AccountPage({review,editable=true,owner=false}: {review:boolean;editable?:boolean;owner?:boolean}) {
   const [revision,setRevision] = useState(0);
+  const [student,setStudent] = useState<ControlRow>();
   const [selected,setSelected] = useState<FormAction>();
   const [reason,setReason] = useState('');
   const [message,setMessage] = useState('');
@@ -34,7 +36,13 @@ export function AccountPage({review,editable=true}: {review:boolean;editable?:bo
     <PagedTable action={review?'account-reviews':'accounts'} columns={userFields} revision={revision}
       filters={[accountSearch,roleFilter,...(review?[{key:'range',label:'زمان درخواست',options:rangeOptions}]
         :[{key:'active',label:'وضعیت حساب',options:[['true','فعال'],['false','غیرفعال']] as const}])]}
-      actions={row=>row.actions?.filter(command=>editable||command==='participants').map(command=><button key={command} className="cc-button" onClick={()=>{setReason('');setSelected({row,command});}}>{operations[command]}</button>)}/>
+      actions={row=><>
+        {!review && row.cells[3]==='دانشجو' && <button className="cc-button" type="button" onClick={()=>setStudent(row)}>اطلاعات دانشجو</button>}
+        {editable && row.actions?.map(command=><button type="button" key={command} className="cc-button"
+          onClick={()=>{setReason('');setSelected({row,command});}}>{operations[command]}</button>)}
+      </>}/>
+    {student&&<StudentAccountOverlay id={student.id} owner={owner} editable={editable} close={()=>setStudent(undefined)}
+      onChange={notice=>{setMessage(notice);setRevision(value=>value+1);}}/>}
   </div>;
 }
 

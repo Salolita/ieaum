@@ -71,7 +71,7 @@ export function Rows({columns,rows,actions,tableClass}: {tableClass?:string;colu
     <table className={tableClass}><thead><tr>{columns.map(column=><th key={column} scope="col">{column}</th>)}{actions&&<th scope="col">عملیات</th>}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}>{row.cells.map((cell,index)=><td key={index}>{typeof cell==='string'
         ?<LongText title={columns[index]??'جزئیات'} text={cell}/>:<bdi>{displayCell(cell)}</bdi>}</td>)}
-        {actions&&<td><div className="cc-actions">{actions(row)}</div></td>}</tr>)}</tbody></table>
+        {actions&&<td className="cc-row-actions"><div className="cc-actions">{actions(row)}</div></td>}</tr>)}</tbody></table>
   </div>;
 }
 

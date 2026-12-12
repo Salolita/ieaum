@@ -142,3 +142,15 @@ body:has(.cc-dialog[open]) { overflow:hidden; }
 .cc-admin-rights input[type=checkbox] { width:auto; margin: .25rem 0 0; }
 
 .cc-admin-read-only { border:0; padding:0; margin:0; min-width:0; }
+/* Tables scroll in their own region, so short values and actions keep their normal width. */
+.cc .cc-table-wrap { min-inline-size:0; max-inline-size:100%; }
+.cc .cc-table-wrap > table { inline-size:max-content; min-inline-size:100%; }
+.cc .cc-table-wrap :is(th,td) { white-space:nowrap; overflow-wrap:normal; }
+.cc .cc-table-wrap .cc-row-actions .cc-actions { flex-wrap:nowrap; }
+.cc .cc-table-wrap button, .cc-filters > button { white-space:nowrap; flex-shrink:0; }
+.cc .cc-table-wrap .cc-text-preview { overflow-wrap:anywhere; }
+.cc :is(.cc-filters,.cc-form-grid,.cc-andaz-export,.cc-stack) > label {
+  display:grid; gap:.4rem; min-inline-size:0; line-height:1.55;
+}
+.cc .quiz-picker .quiz-student-table :is(td,th) { min-inline-size:0; white-space:nowrap; vertical-align:middle; }
+.cc .quiz-picker .quiz-student-table tr > :first-child { min-inline-size:var(--check-column); }

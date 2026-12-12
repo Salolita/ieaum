@@ -61,18 +61,6 @@
 .numralab input[type="range"] { accent-color: var(--color-sky-400); }
 .numralab :focus-visible { outline: 2px solid #d9c5ff; outline-offset: 3px; }
 .numralab button:disabled { cursor: default; }
-.quiz-form, .quiz-picker { display: grid; gap: .9rem; }
-.quiz-field { display: grid; gap: .4rem; line-height: 1.65; }
-.account-ui input.quiz-checkbox[type="checkbox"] {
-  width: 1rem;
-  height: 1rem;
-  min-height: 0;
-  padding: 0;
-  flex: 0 0 1rem;
-}
-.quiz-picker-search { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .55rem; align-items: end; }
-.quiz-student-list { display: grid; gap: .6rem; max-height: 13rem; overflow: auto; padding-block: .35rem; }
-.quiz-picker > button { justify-self: start; }
 .quiz-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
 .quiz-card { scroll-margin-top: 6rem; }
 .quiz-card:target { border-color: var(--color-sky-400); }

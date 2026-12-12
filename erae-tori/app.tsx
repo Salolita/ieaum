@@ -517,7 +517,7 @@ function Attendance({ roomId, auto = false }: { roomId: string; auto?: boolean }
       {rows?.length ? <button type="button" className="secondary" onClick={() => downloadAttendance(rows)}>دانلود CSV حضور</button> : null}
     </div>
     {error && <p role="alert">{error}</p>}
-    {rows?.length ? <div style={{ overflowX: 'auto' }}><table>
+    {rows?.length ? <div className="presentation-table-scroll" role="region" aria-label="جدول حضور" tabIndex={0}><table>
       <thead><tr><th>نام</th>{showNumbers && <th>شمارهٔ دانشجویی</th>}<th>مدت حضور</th><th>وضعیت</th></tr></thead>
       <tbody>{rows.map((row, index) => <tr key={row.id ?? index}>
         <td>{row.name}</td>
@@ -739,9 +739,9 @@ function Session() {
         && <button disabled={busy} onClick={() => void run(() => api<RoomView>('resume-next', access, { position: view.resumeAt }), applyView)}>ادامهٔ ارائه</button>}
       {stage?.type === 'ranking' && <section><h2>رتبه‌بندی نهایی</h2>
         {admin && view.ranking && <button type="button" className="secondary" onClick={() => rankingCsv(view.ranking!)}>دانلود CSV رتبه‌بندی</button>}
-        <table><thead><tr><th>ردیف</th><th>نام</th><th>امتیاز از {fa.format(view.questionCount ?? 0)}</th></tr></thead>
+        <div className="presentation-table-scroll" role="region" aria-label="جدول رتبه‌بندی" tabIndex={0}><table><thead><tr><th>ردیف</th><th>نام</th><th>امتیاز از {fa.format(view.questionCount ?? 0)}</th></tr></thead>
         <tbody>{view.ranking?.map((row, index) => <tr key={index}><td>{fa.format(index + 1)}</td><td>{row.name}</td><td>{fa.format(row.score)}</td></tr>)}</tbody>
-      </table></section>}
+      </table></div></section>}
       {stage?.type === 'end' && <p>ارائه به پایان رسید.</p>}
       {id && (stage?.type === 'end' || stage?.type === 'ranking') && <Attendance key={view.runId} roomId={id} auto />}
     </>}

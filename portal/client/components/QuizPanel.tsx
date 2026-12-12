@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { portal as accountRequest } from '../utils/portal';
 import { trackServiceTime } from '../../service-access';
 import { onPageHidden } from '../utils/page-presence';
@@ -40,6 +40,7 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
   const selectedQuiz = useRef<string | undefined>(undefined);
   const linkedQuiz = role === 'student' ? new URLSearchParams(location.search).get('quiz') : null;
   const focusedLink = useRef(false);
+  const groupHelpId = useId();
   const lastReport = useRef({ id: '', time: 0 });
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [scores, setScores] = useState<Record<string, Score>>({});
@@ -265,13 +266,13 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
         <label className="quiz-field">عنوان<input className={input} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} required /></label>
         <label className="quiz-field">نام درس<input className={input} value={course ?? defaultCourse} onChange={(event) => setCourse(event.target.value)} maxLength={120} required /></label>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="quiz-field">مهلت تا پایان روز (میلادی، وقت تهران)<input type="date" className={input} min={quizDate()} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
-          <label className="quiz-field">مدت پاسخ‌گویی از شروع (دقیقه، اختیاری)<input type="number" min="1" max="480" className={input} value={duration} onChange={(event) => setDuration(event.target.value)} placeholder="۳۰" /></label>
+          <label className="quiz-field"><span>مهلت تا پایان روز <small>(میلادی، وقت تهران)</small></span><input type="date" className={input} min={quizDate()} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
+          <label className="quiz-field"><span>مدت پاسخ‌گویی از شروع <small>(دقیقه، اختیاری)</small></span><input type="number" min="1" max="480" className={input} value={duration} onChange={(event) => setDuration(event.target.value)} placeholder="۳۰" /></label>
         </div>
-        {!!groups?.length && <div className="quiz-picker-search">
+        {!!groups?.length && <div className="quiz-picker-search quiz-group-control">
+          <p className="quiz-group-help text-sm text-slate-600" id={groupHelpId}>برای اضافه شدن دانشجویان به آزمون، حتما روی افزودن اعضای گروه کلیک نمایید.</p>
           <label className="quiz-field">گروه‌های ذخیره‌شده
-            <span className="text-sm text-slate-600">برای اضافه شدن دانشجویان به آزمون، حتما روی افزودن اعضای گروه کلیک نمایید.</span>
-            <select className={input} value={groupToApply} onChange={event => setGroupToApply(event.target.value)}>
+            <select className={input} aria-describedby={groupHelpId} value={groupToApply} onChange={event => setGroupToApply(event.target.value)}>
             <option value="">انتخاب گروه</option>
             {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
           </select></label>

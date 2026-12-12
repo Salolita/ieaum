@@ -227,7 +227,7 @@ export function DashboardPage({section,query,navigate,exports,rights}: {section:
     case 'services':return <Services detail={query.get('detail')} navigate={navigate}/>;
     case 'site-content':return <ContentPage editable={allowed('site-content.edit')}/>;
     case 'comments':return <CommentsPage query={query} editable={allowed('comments.edit')}/>;
-    case 'accounts':return <AccountPage review={false} editable={allowed('accounts.edit')}/>;
+    case 'accounts':return <AccountPage review={false} owner={owner} editable={allowed('accounts.edit')}/>;
     case 'account-reviews':return <AccountPage review editable={allowed('account-reviews.edit')}/>;
     case 'numeralab':return <NumeralabPage navigate={navigate}/>;
     case 'presentations':return <PresentationsPage editable={allowed('presentations.edit')}/>;
