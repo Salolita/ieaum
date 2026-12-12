@@ -1,5 +1,6 @@
 import { quizDraftBodyBytes, quizGenerationBodyBytes } from '../quiz-questions.js';
 import { grantsForSite, manageAdminGrants } from './admin-grants.js';
+import { brandHubStart } from './brand-hub.js';
 import { canOpenDashboard, hasSitePermission, type SitePermission } from '../admin-permissions.js';
 import { controlCenterPresentationRoster } from '../api/erae-tori.js';
 import { attendanceAccountStatus, attendanceStatus } from '../client/utils/erae-attendance.js';
@@ -79,7 +80,8 @@ export async function controlCenter(request: Request): Promise<Response> {
     }
     let response: Response;
     if (request.method === 'GET') {
-      response = reply(owner ? { authorized:true } : { authorized:true, owner:false, permissions:grants });
+      const brandHub = brandHubStart(profile,owner,grants);
+      response = reply(owner ? { authorized:true, brandHub } : { authorized:true, owner:false, permissions:grants, brandHub });
     } else {
       const larger = new URL(request.url).searchParams.get('quizBody');
       const input = await readBody(request, larger === 'generate' ? quizGenerationBodyBytes

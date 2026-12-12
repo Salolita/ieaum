@@ -1,4 +1,23 @@
+export declare const brandHubPermissions: {
+    readonly 'brand.essence': 'هستهٔ هویت';
+    readonly 'brand.ecosystem': 'معماری اکوسیستم';
+    readonly 'brand.expression': 'بیان برند';
+    readonly 'brand.products': 'محصولات و خدمات';
+    readonly 'brand.strategy': 'راهبرد و توسعه';
+    readonly 'brand.documents': 'آرشیو اسناد';
+    readonly 'brand.gallery': 'گالری آیوم';
+    readonly 'brand.palette': 'پالت رنگ';
+};
+export declare const brandHubSections: (grants: readonly string[]) => string[];
 export declare const sitePermissions: {
+    readonly 'brand.essence': 'هستهٔ هویت';
+    readonly 'brand.ecosystem': 'معماری اکوسیستم';
+    readonly 'brand.expression': 'بیان برند';
+    readonly 'brand.products': 'محصولات و خدمات';
+    readonly 'brand.strategy': 'راهبرد و توسعه';
+    readonly 'brand.documents': 'آرشیو اسناد';
+    readonly 'brand.gallery': 'گالری آیوم';
+    readonly 'brand.palette': 'پالت رنگ';
     readonly overview: 'نمای کلی و آخرین فعالیت‌ها';
     readonly services: 'فهرست سرویس‌ها';
     readonly usage: 'نرخ استفادهٔ سرویس‌ها';
@@ -60,6 +79,7 @@ export type AdminAccess = {
     authorized: true;
     owner?: false;
     permissions?: SitePermission[];
+    brandHub?: string;
 };
 export type AdminGrant = {
     subject: string;

@@ -9,10 +9,13 @@ import { currentProfile, field, limit, PortalError, readBody, reply, setting } f
 import { talentAction } from "../server/talent-store.js";
 import { readNotesLink } from "../server/notes-bot.js";
 import { controlCenter, controlCenterOrigin } from "../server/control-center.js";
+import { brandHubRequest } from "../server/brand-hub.js";
 const site = "https://ieaum.ir";
 var erae_session_default = {
   async fetch(request) {
     const params = new URL(request.url).searchParams;
+    const brandHub = params.get("brandHub");
+    if (brandHub) return brandHubRequest(request, brandHub, controlCenterOrigin);
     if (params.get("controlCenter") === "1") return controlCenter(request);
     const mode = params.get("transfer");
     const transfer = mode === "1" || mode === "site";

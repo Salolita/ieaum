@@ -177,6 +177,11 @@ assert.match(deliveries.at(-1).reply_markup.inline_keyboard[0][0].url,/^https:\/
 await bot('نمایه من');
 assert.match(deliveries.at(-1).text,/شمارهٔ تماس/);
 assert.ok(deliveries.at(-1).reply_markup.inline_keyboard.flat().some(button => button.text === 'فراموشی رمز عبور'));
+const profileMessage = deliveries.at(-1);
+const copy = profileMessage.reply_markup.inline_keyboard.flat().find(button=>button.copy_text);
+const numericId = profileMessage.entities.find(entity=>entity.type==='code');
+assert.equal(copy?.copy_text.text,'55');
+assert.equal(profileMessage.text.slice(numericId.offset,numericId.offset+numericId.length),'55');
 await bot('نامرالب');
 const botLink = new URL(deliveries.at(-1).reply_markup.inline_keyboard[0][0].url);
 assert.equal(botLink.pathname,'/');

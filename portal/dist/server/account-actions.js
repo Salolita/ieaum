@@ -78,9 +78,10 @@ async function changeAccountAccess(actor, id, action, reason) {
 \u0639\u0644\u062A: ${reason}`).then(() => "sent", () => "failed") : "unlinked";
   return { outcome, delivery };
 }
-function statusMessage(account) {
+function statusMessage(account, includeTelegram = true) {
   if (!account.active) return account.review_status === "approved" ? "\u062D\u0633\u0627\u0628 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A." : reviewStatusText[account.review_status];
-  return account.approved_at ? `\u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC (${account.telegram_id}) \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631 \u062F\u0631 \u062A\u0627\u0631\u06CC\u062E (${dateText(account.approved_at)}) \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F\u0647 \u0627\u0633\u062A\u060C \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F.` : `\u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC (${account.telegram_id}) \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F\u0647 \u0627\u0633\u062A \u0648 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F. \u062A\u0627\u0631\u06CC\u062E \u062A\u0623\u06CC\u06CC\u062F \u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u062F\u0631 \u0633\u0648\u0627\u0628\u0642 \u0642\u0628\u0644\u06CC \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.`;
+  const identity = includeTelegram ? "\u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC (" + account.telegram_id + ")" : "\u062D\u0633\u0627\u0628 \u0634\u0645\u0627";
+  return account.approved_at ? `${identity} \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631 \u062F\u0631 \u062A\u0627\u0631\u06CC\u062E (${dateText(account.approved_at)}) \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F\u0647 \u0627\u0633\u062A\u060C \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F.` : `${identity} \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F\u0647 \u0627\u0633\u062A \u0648 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F. \u062A\u0627\u0631\u06CC\u062E \u062A\u0623\u06CC\u06CC\u062F \u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u062F\u0631 \u0633\u0648\u0627\u0628\u0642 \u0642\u0628\u0644\u06CC \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.`;
 }
 async function showProfile(chat, account, editUrl) {
   const details = [
@@ -92,15 +93,23 @@ async function showProfile(chat, account, editUrl) {
     `\u062A\u0627\u0631\u06CC\u062E \u062A\u0648\u0644\u062F (\u0634\u0645\u0633\u06CC): ${jalaliDateLabel(account.birth_date) ?? "\u062B\u0628\u062A \u0646\u0634\u062F\u0647"}`,
     account.role === "student" ? `\u0634\u0645\u0627\u0631\u0647\u0654 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC: ${account.student_number ?? "\u062B\u0628\u062A \u0646\u0634\u062F\u0647"}` : `\u0646\u0627\u0645 \u062F\u0631\u0633: ${account.course_name ?? "\u062B\u0628\u062A \u0646\u0634\u062F\u0647"}`,
     "\u0631\u0645\u0632 \u0639\u0628\u0648\u0631: \u0641\u0642\u0637 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631",
-    statusMessage(account)
+    statusMessage(account, false)
   ];
   const items = [{ text: statusLabel, callback_data: "acct:status" }];
-  await send(chat, details.join("\n"), { inline_keyboard: [
-    ...account.active ? [[{ text: "\u0648\u06CC\u0631\u0627\u06CC\u0634 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628", web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: "acct:withdraw" }]] : [],
-    items,
-    ...account.active ? [[{ text: resetLabel, callback_data: "acct:reset" }]] : [],
-    ...account.active && (chat === managementOwner().telegram || (await botGrants(chat)).some((right) => right.startsWith("jetons"))) ? [[{ text: jetonGrantLabel, callback_data: "jeton:open" }]] : []
-  ] });
+  const profileText = details.join("\n") + "\n\u0634\u0646\u0627\u0633\u0647\u0654 \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645: ";
+  await telegram("sendMessage", {
+    chat_id: chat,
+    text: profileText + chat,
+    protect_content: true,
+    entities: [{ type: "code", offset: profileText.length, length: chat.length }],
+    reply_markup: { inline_keyboard: [
+      ...account.active ? [[{ text: "\u0648\u06CC\u0631\u0627\u06CC\u0634 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628", web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: "acct:withdraw" }]] : [],
+      items,
+      [{ text: "\u06A9\u067E\u06CC \u0634\u0646\u0627\u0633\u0647\u0654 \u0639\u062F\u062F\u06CC", copy_text: { text: chat } }],
+      ...account.active ? [[{ text: resetLabel, callback_data: "acct:reset" }]] : [],
+      ...account.active && (chat === managementOwner().telegram || (await botGrants(chat)).some((right) => right.startsWith("jetons"))) ? [[{ text: jetonGrantLabel, callback_data: "jeton:open" }]] : []
+    ] }
+  });
 }
 async function manageAccountRow(chat, id) {
   if (!uuidPattern.test(id) || !await botAllowed(chat, "accountEdit", admins().includes(chat))) return;

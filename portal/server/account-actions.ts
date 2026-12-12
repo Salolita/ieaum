@@ -82,11 +82,12 @@ export async function changeAccountAccess(actor: string, id: string, action: 'en
   return { outcome, delivery };
 }
 
-export function statusMessage(account: AccountDetails) {
+export function statusMessage(account: AccountDetails, includeTelegram = true) {
   if (!account.active) return account.review_status === 'approved' ? 'حساب در حال حاضر غیرفعال است.' : reviewStatusText[account.review_status];
+  const identity = includeTelegram ? 'حساب شما با آیدی عددی ('+account.telegram_id+')' : 'حساب شما';
   return account.approved_at
-    ? `حساب شما با آیدی عددی (${account.telegram_id}) توسط مدیر در تاریخ (${dateText(account.approved_at)}) تأیید شده است، می‌توانید از سرویس‌ها استفاده نمایید.`
-    : `حساب شما با آیدی عددی (${account.telegram_id}) تأیید شده است و می‌توانید از سرویس‌ها استفاده نمایید. تاریخ تأیید این حساب در سوابق قبلی ثبت نشده است.`;
+    ? `${identity} توسط مدیر در تاریخ (${dateText(account.approved_at)}) تأیید شده است، می‌توانید از سرویس‌ها استفاده نمایید.`
+    : `${identity} تأیید شده است و می‌توانید از سرویس‌ها استفاده نمایید. تاریخ تأیید این حساب در سوابق قبلی ثبت نشده است.`;
 }
 
 export async function showProfile(chat: string, account: AccountDetails, editUrl: string) {
@@ -94,14 +95,17 @@ export async function showProfile(chat: string, account: AccountDetails, editUrl
     `نوع حساب: ${account.role === 'student' ? 'دانشجو' : 'استاد'}`, `شمارهٔ تماس: ${account.phone ?? 'ثبت نشده'}`,
     `تاریخ تولد (شمسی): ${jalaliDateLabel(account.birth_date) ?? 'ثبت نشده'}`,
     account.role === 'student' ? `شمارهٔ دانشجویی: ${account.student_number ?? 'ثبت نشده'}` : `نام درس: ${account.course_name ?? 'ثبت نشده'}`,
-    'رمز عبور: فقط قابل تغییر', statusMessage(account)];
+    'رمز عبور: فقط قابل تغییر', statusMessage(account,false)];
   const items = [{ text: statusLabel, callback_data: 'acct:status' }];
-  await send(chat, details.join('\n'), { inline_keyboard: [
+  const profileText = details.join('\n') + '\nشناسهٔ عددی تلگرام: ';
+  await telegram('sendMessage', {chat_id:chat, text:profileText+chat, protect_content:true,
+    entities:[{type:'code',offset:profileText.length,length:chat.length}], reply_markup:{inline_keyboard: [
     ...(account.active ? [[{ text: 'ویرایش اطلاعات حساب', web_app: { url: editUrl } }, { text: withdrawalLabel, callback_data: 'acct:withdraw' }]] : []),
     items,
+    [{text:'کپی شناسهٔ عددی',copy_text:{text:chat}}],
     ...(account.active ? [[{ text: resetLabel, callback_data: 'acct:reset' }]] : []),
     ...(account.active && (chat===managementOwner().telegram || (await botGrants(chat)).some(right=>right.startsWith('jetons'))) ? [[{text:jetonGrantLabel,callback_data:'jeton:open'}]] : []),
-  ] });
+  ] } });
 }
 
 export async function manageAccountRow(chat: string, id: string) {

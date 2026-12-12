@@ -1,4 +1,16 @@
+const brandHubPermissions = {
+  "brand.essence": "\u0647\u0633\u062A\u0647\u0654 \u0647\u0648\u06CC\u062A",
+  "brand.ecosystem": "\u0645\u0639\u0645\u0627\u0631\u06CC \u0627\u06A9\u0648\u0633\u06CC\u0633\u062A\u0645",
+  "brand.expression": "\u0628\u06CC\u0627\u0646 \u0628\u0631\u0646\u062F",
+  "brand.products": "\u0645\u062D\u0635\u0648\u0644\u0627\u062A \u0648 \u062E\u062F\u0645\u0627\u062A",
+  "brand.strategy": "\u0631\u0627\u0647\u0628\u0631\u062F \u0648 \u062A\u0648\u0633\u0639\u0647",
+  "brand.documents": "\u0622\u0631\u0634\u06CC\u0648 \u0627\u0633\u0646\u0627\u062F",
+  "brand.gallery": "\u06AF\u0627\u0644\u0631\u06CC \u0622\u06CC\u0648\u0645",
+  "brand.palette": "\u067E\u0627\u0644\u062A \u0631\u0646\u06AF"
+};
+const brandHubSections = (grants) => Object.keys(brandHubPermissions).filter((right) => grants.includes(right)).map((right) => right.slice("brand.".length));
 const sitePermissions = {
+  ...brandHubPermissions,
   overview: "\u0646\u0645\u0627\u06CC \u06A9\u0644\u06CC \u0648 \u0622\u062E\u0631\u06CC\u0646 \u0641\u0639\u0627\u0644\u06CC\u062A\u200C\u0647\u0627",
   services: "\u0641\u0647\u0631\u0633\u062A \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627",
   usage: "\u0646\u0631\u062E \u0627\u0633\u062A\u0641\u0627\u062F\u0647\u0654 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627",
@@ -55,10 +67,12 @@ function hasSitePermission(grants, right) {
   return grants.includes(right) || !right.endsWith(".edit") && !right.endsWith(".create") && (grants.includes(right + ".edit") || right === "quizzes" && grants.includes("quizzes.create"));
 }
 function canOpenDashboard(grants) {
-  return grants.some((right) => !right.startsWith("legacy.") && !right.startsWith("jetons."));
+  return grants.some((right) => !right.startsWith("legacy.") && !right.startsWith("jetons.") && !right.startsWith("brand."));
 }
 export {
   botPermissions,
+  brandHubPermissions,
+  brandHubSections,
   canOpenDashboard,
   hasSitePermission,
   sitePermissions

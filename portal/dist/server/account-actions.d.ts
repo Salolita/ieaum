@@ -24,7 +24,7 @@ export declare function changeAccountAccess(actor: string, id: string, action: '
     outcome: string;
     delivery: string;
 }>;
-export declare function statusMessage(account: AccountDetails): string;
+export declare function statusMessage(account: AccountDetails, includeTelegram?: boolean): string;
 export declare function showProfile(chat: string, account: AccountDetails, editUrl: string): Promise<void>;
 export declare function manageAccountRow(chat: string, id: string): Promise<void>;
 export declare function handleAccountReason(chat: string, prompt: string | undefined, text: string): Promise<boolean>;
