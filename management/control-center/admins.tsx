@@ -33,7 +33,7 @@ function GrantList({channel}:{channel:AdminChannel}) {
     ...navigation.map(group=>[group.label,catalog.filter(([id])=>group.routes.some(([route])=>id===route||id.startsWith(route+'.')))] as const),
     ['مدیریت IEAUM',catalog.filter(([id])=>id.startsWith('legacy.'))],
     ['مدیریت ژتون‌ها',catalog.filter(([id])=>id.startsWith('jetons.'))],
-    ['برند هاب',Object.entries(brandHubPermissions)],
+    ['برند‌هاب',Object.entries(brandHubPermissions)],
   ] as const : [['عملیات ربات',catalog]] as const;
   const select=(value:Draft)=>{setDraft(value);setError('');setNotice('');};
   async function save(permissions:string[]) {

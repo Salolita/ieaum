@@ -29,7 +29,7 @@ export const catalog = [
   { name:'ربات تلگرام', section:'telegram', href:'https://t.me/ieaumbot', channel:'تلگرام', detail:'مخاطبان، اعلان‌ها و عضویت اجباری.' },
 ] as const;
 export const subprofiles = [
-  { id:'brand', name:'Brand Hub', href:'https://brand.ieaum.ir/', detail:'مرجع داخلی هویت بصری با ورود مستقل.', source:'دانشنامه و دارایی‌های خصوصی در خود Brand Hub هستند.' },
+  { id:'brand', name:'برند‌هاب', href:'https://brand.ieaum.ir/', detail:'مرجع داخلی هویت بصری با ورود از حساب IEAUM.', source:'دانشنامه و دارایی‌های خصوصی در برند‌هاب هستند.' },
   { id:'club', name:'IEAUM Club', href:'https://t.me/ieaum_club', detail:'کانال اجتماعی و اطلاع‌رسانی IEAUM.', source:'منبع آمار عضویت و حضور برای داشبورد موجود نیست.' },
   { id:'matlab', name:'MATLAB نامرالب', href:'https://numeralab.ieaum.ir/', detail:'نمونه‌کدهای MATLAB در راه‌حل روش‌های عددی نامرالب.', source:'نمونه‌کدها داخل راه‌حل همان روش نمایش داده می‌شوند. سابقهٔ اجرای محاسبه ثبت نمی‌شود.' },
   { id:'economics', name:'ارائهٔ قدیمی اقتصاد کلان', href:'/egtesadkalan/', detail:'مسیر ارائهٔ قدیمی اقتصاد کلان.', source:'گزارش آن از ارائه‌های فعال ارائه‌طوری مستقل است.' },

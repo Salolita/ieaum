@@ -256,7 +256,7 @@ export function DashboardPage({section,query,navigate,exports,rights}: {section:
     </div>;
     case 'health':return <div className="cc-stack">
       <p>دسترسی به صفحهٔ سرویس بررسی می‌شود. در اجرای زنده کد، وضعیت بک‌اند و موتور اجرا هم جداگانه نشان داده می‌شود.</p>
-      {([['site','سایت IEAUM'],['numeralab','نامرالب'],['live-code','اجرای زنده کد'],['brand','Brand Hub']] as const).map(([id,title])=>
+      {([['site','سایت IEAUM'],['numeralab','نامرالب'],['live-code','اجرای زنده کد'],['brand','برند‌هاب']] as const).map(([id,title])=>
         <section key={id} className="cc-stack"><h2>{title}</h2><ServiceProbe service={id}/></section>)}
       <div className="cc-card"><h2>ربات و پردازشگرهای زمان‌بندی</h2><p>سیگنال مستقل سلامت پردازشگرها در این داشبورد ثبت نشده است.</p>
         <button className="cc-button" onClick={()=>navigate('telegram')}>وضعیت ارسال‌های ثبت‌شده</button></div>
