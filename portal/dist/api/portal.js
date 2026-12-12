@@ -1,3 +1,4 @@
+import { persianName } from "../server/account-names.js";
 import { quizDraftBodyBytes, quizGenerationBodyBytes } from "../quiz-questions.js";
 import {
   cookieValue,
@@ -37,13 +38,6 @@ async function endPreviousSession(request) {
 function checkPassword(password) {
   if (Array.from(password).length < 8) throw new PortalError(422, "\u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0628\u0627\u06CC\u062F \u062F\u0633\u062A\u200C\u06A9\u0645 \u06F8 \u0646\u0648\u06CC\u0633\u0647 \u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F.", "password");
   if (new TextEncoder().encode(password).length > 72) throw new PortalError(422, "\u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0637\u0648\u0644\u0627\u0646\u06CC \u0627\u0633\u062A. \u0631\u0645\u0632 \u06A9\u0648\u062A\u0627\u0647\u200C\u062A\u0631\u06CC \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F.", "password");
-}
-function persianName(value, label, name) {
-  const cleaned = value.trim();
-  if (!cleaned) throw new PortalError(422, `${label} \u0631\u0627 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.`, name);
-  if (cleaned.length > 80) throw new PortalError(422, `${label} \u0628\u0627\u06CC\u062F \u062D\u062F\u0627\u06A9\u062B\u0631 \u06F8\u06F0 \u0646\u0648\u06CC\u0633\u0647 \u0628\u0627\u0634\u062F.`, name);
-  if (!/^[آاأإبپتثجچحخدذرزژسشصضطظعغفقکكگلمنوهۀیيىؤئءـ\u064B-\u0655]+(?:[ \u200c]+[آاأإبپتثجچحخدذرزژسشصضطظعغفقکكگلمنوهۀیيىؤئءـ\u064B-\u0655]+)*$/u.test(cleaned) || !/\p{L}/u.test(cleaned.replaceAll("\u0640", ""))) throw new PortalError(422, `${label} \u0631\u0627 \u0628\u0627 \u062D\u0631\u0648\u0641 \u0641\u0627\u0631\u0633\u06CC \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.`, name);
-  return cleaned;
 }
 function usernameField(body, legacy = false) {
   const entered = field(body, "username");

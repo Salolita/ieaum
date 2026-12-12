@@ -97,6 +97,7 @@ export async function studentGroups(action: string, body: Record<string, unknown
   if (action === 'quiz:group-members') {
     const [group] = await query<StudentGroup[]>(table, { ...scoped, select: 'id,name,student_ids', limit: '1' });
     if (!group) throw new PortalError(404, 'گروه دانشجویی پیدا نشد.');
+    if (!group.student_ids.length) return { group: { id:group.id, name:group.name, students:[] } };
     const students = await query<Student[]>('portal_profiles', {
       id: 'in.(' + group.student_ids.join(',') + ')', role: 'eq.student', active: 'eq.true', select: 'username,first_name,last_name', order: 'username.asc',
     });

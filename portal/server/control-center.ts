@@ -4,7 +4,7 @@ import { canOpenDashboard, hasSitePermission, type SitePermission } from '../adm
 import { controlCenterPresentationRoster } from '../api/erae-tori.js';
 import { attendanceAccountStatus, attendanceStatus } from '../client/utils/erae-attendance.js';
 import { csvText } from '../client/utils/csv.js';
-import { changeAccountAccess } from './account-actions.js';
+import { changeAccountAccess, studentAccountDetail, editStudentAccount, purgeStudentAccount } from './account-actions.js';
 import { reviewAccountApplication } from './account-review.js';
 import { andazReport } from './andaz-report.js';
 import * as data from './control-center-data.js';
@@ -29,7 +29,7 @@ const requiredPermissions: Record<string, SitePermission> = {
   overview:'overview', 'overview:activities':'overview', usage:'usage', 'usage:time':'usage',
   'home:read':'site-content','contacts:read':'site-content','home:save':'site-content.edit','contacts:save':'site-content.edit',
   comments:'comments','comment:reply':'comments.edit','comment:delete':'comments.edit',
-  accounts:'accounts','account:enable':'accounts.edit','account:disable':'accounts.edit','account-reviews':'account-reviews',
+  accounts:'accounts','account:student':'accounts','account:enable':'accounts.edit','account:disable':'accounts.edit','account-reviews':'account-reviews',
   'review:approve':'account-reviews.edit','review:reject':'account-reviews.edit',
   presentations:'presentations','presentation:participants':'presentations','presentation:attendance':'presentations',
   'presentation:remove':'presentations.edit','presentation:delete':'presentations.edit','presentation:disable':'presentations.edit','presentation:enable':'presentations.edit',
@@ -170,6 +170,15 @@ async function perform(profile: Profile, body: Record<string, unknown>, owner: b
     case 'comment:reply':
     case 'comment:delete': return moderateComment(profile.id,{ ...body, action: action.slice(8) });
     case 'accounts': return reply(await data.accountRows(body,false,includeNumbers));
+    case 'account:student': return reply(await studentAccountDetail(data.requireId(body), profile.id, includeNumbers));
+    case 'account:student-edit':
+    case 'account:student-purge': {
+      if (!owner) throw new PortalError(403,'ویرایش و حذف دائمی حساب فقط در اختیار مالک IEAUM است.');
+      const id = data.requireId(body);
+      if (id === profile.id) throw new PortalError(403,'حساب مالک قابل تغییر نیست.');
+      await limit('control-center-account:' + profile.id,24);
+      return reply(action==='account:student-edit' ? await editStudentAccount(id,profile.id,body) : await purgeStudentAccount(id,profile.id,body));
+    }
     case 'account-reviews': return reply(await data.accountRows(body,true,includeNumbers));
     case 'account:enable':
     case 'account:disable': {

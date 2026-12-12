@@ -1,6 +1,7 @@
+import { persianName } from "./account-names.js";
 import { botAllowed, botGrants } from "./admin-grants.js";
 import { admins, reviewStatusText } from "./account-review.js";
-import { PortalError, query, rpc, uuidPattern, write } from "./portal-store.js";
+import { field, PortalError, query, rpc, uuidPattern, write } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
 import { jalaliDateLabel } from "../client/utils/jalali.js";
 import { jetonGrantLabel } from "../jetons.js";
@@ -245,16 +246,78 @@ ${status}`, managementButtons(account)));
     await editCard(chat, messageId, `${operationLabels[operation]} \u062D\u0633\u0627\u0628 ${fullName(target)} \u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 \u062B\u0628\u062A \u0639\u0644\u062A \u0627\u0633\u062A.`, refreshButtons(id));
   }
 }
+const protectedStudent = (target) => target.username === managementOwner().username || [target.telegram_id, target.former_telegram_id].some((chat) => chat !== null && protectedAdmins().includes(chat));
+async function managedStudent(id) {
+  const account = await accountById(id);
+  if (!account || account.role !== "student") throw new PortalError(404, "\u062D\u0633\u0627\u0628 \u062F\u0627\u0646\u0634\u062C\u0648 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
+  return account;
+}
+async function studentAccountDetail(id, actor, includeNumber) {
+  const target = await managedStudent(id);
+  return { student: {
+    username: target.username,
+    firstName: target.first_name,
+    lastName: target.last_name,
+    studentNumber: includeNumber ? target.student_number : void 0,
+    active: target.active,
+    linked: target.telegram_id !== null,
+    approvedAt: target.approved_at,
+    approved: target.review_status === "approved",
+    manageable: id !== actor && target.review_status === "approved" && !protectedStudent(target)
+  } };
+}
+async function editStudentAccount(id, actor, body) {
+  const target = await managedStudent(id);
+  if (id === actor || target.review_status !== "approved" || protectedStudent(target)) throw new PortalError(403, "\u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u0642\u0627\u0628\u0644 \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0646\u06CC\u0633\u062A.");
+  const first = persianName(field(body, "firstName"), "\u0646\u0627\u0645", "firstName");
+  const last = persianName(field(body, "lastName"), "\u0646\u0627\u0645 \u062E\u0627\u0646\u0648\u0627\u062F\u06AF\u06CC", "lastName");
+  if (field(body, "expectedFirstName") !== target.first_name || field(body, "expectedLastName") !== target.last_name) {
+    throw new PortalError(409, "\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u067E\u0646\u062C\u0631\u0647 \u0631\u0627 \u0628\u0628\u0646\u062F\u06CC\u062F \u0648 \u062F\u0648\u0628\u0627\u0631\u0647 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
+  }
+  const [changed] = await write("portal_profiles", "PATCH", {
+    first_name: first,
+    last_name: last
+  }, {
+    id: "eq." + id,
+    role: "eq.student",
+    review_status: "eq.approved",
+    first_name: "eq." + target.first_name,
+    last_name: "eq." + target.last_name,
+    telegram_id: target.telegram_id ? "eq." + target.telegram_id : "is.null",
+    former_telegram_id: target.former_telegram_id ? "eq." + target.former_telegram_id : "is.null",
+    select: "id"
+  });
+  if (!changed) throw new PortalError(409, "\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u067E\u0646\u062C\u0631\u0647 \u0631\u0627 \u0628\u0628\u0646\u062F\u06CC\u062F \u0648 \u062F\u0648\u0628\u0627\u0631\u0647 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
+  return studentAccountDetail(id, actor, true);
+}
+async function purgeStudentAccount(id, actor, body) {
+  const target = await managedStudent(id);
+  if (id === actor || target.review_status !== "approved" || protectedStudent(target)) throw new PortalError(403, "\u062D\u0630\u0641 \u0627\u06CC\u0646 \u062D\u0633\u0627\u0628 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.");
+  if (field(body, "confirmUsername").trim() !== target.username) throw new PortalError(422, "\u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0647\u0645\u06CC\u0646 \u062F\u0627\u0646\u0634\u062C\u0648 \u0631\u0627 \u0628\u0631\u0627\u06CC \u062A\u0623\u06CC\u06CC\u062F \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.");
+  const state = await rpc("portal_purge_student_account", {
+    p_id: id,
+    p_actor: actor,
+    p_confirm: target.username,
+    p_protected: protectedAdmins(),
+    p_owner_username: managementOwner().username
+  });
+  if (state === "playing") throw new PortalError(409, "\u062F\u0627\u0646\u0634\u062C\u0648 \u062F\u0631 \u06CC\u06A9 \u0628\u0627\u0632\u06CC \u0641\u0639\u0627\u0644 \u0627\u0633\u062A. \u067E\u0633 \u0627\u0632 \u067E\u0627\u06CC\u0627\u0646 \u0628\u0627\u0632\u06CC \u062F\u0648\u0628\u0627\u0631\u0647 \u0627\u0642\u062F\u0627\u0645 \u06A9\u0646\u06CC\u062F.");
+  if (state !== "purged") throw new PortalError(409, "\u0648\u0636\u0639\u06CC\u062A \u062D\u0633\u0627\u0628 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A. \u067E\u0646\u062C\u0631\u0647 \u0631\u0627 \u062F\u0648\u0628\u0627\u0631\u0647 \u0628\u0627\u0632 \u06A9\u0646\u06CC\u062F.");
+  return { outcome: "purged" };
+}
 export {
   accountForChat,
   changeAccountAccess,
+  editStudentAccount,
   handleAccountCallback,
   handleAccountReason,
   manageAccountRow,
   profileLabel,
+  purgeStudentAccount,
   resetLabel,
   showProfile,
   statusLabel,
   statusMessage,
+  studentAccountDetail,
   withdrawalLabel
 };

@@ -1,8 +1,11 @@
 import { botAllowed } from './admin-grants.js';
+import { accountForChat } from './account-actions.js';
+import { studentGroups } from './portal-quizzes.js';
 import { ownerTelegram } from './presence.js';
 import { admins, type ReviewCallback } from './account-review.js';
 import { randomUUID } from 'node:crypto';
 import { recordBotContact } from './bot-contacts.js';
+import { compatibleUsernamePattern } from '../client/utils/account-fields.js';
 import { PortalError, query, rpc, supabase, uuidPattern, write } from './portal-store.js';
 import { telegram, TelegramDeliveryError } from './telegram-delivery.js';
 
@@ -48,10 +51,19 @@ interface Draft {
 
 const audienceLabel = { all: 'همهٔ کاربران ربات', accounts: 'دارندگان حساب فعال متصل' };
 type Audience = keyof typeof audienceLabel;
+const selectedActions = ['announce-people','announce-groups','announce-group','announce-picked'];
+const shortId = (id:string) => Buffer.from(id.replaceAll('-',''),'hex').toString('base64url');
+function expandId(id:string) {
+  const hex = Buffer.from(id,'base64url').toString('hex');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
+}
+const abortSelection = (id:string) => [{text:'لغو',callback_data:'announce-cancel:'+id}];
 const sendPreview = (chat: string, draft: Draft) => send(chat, `پیش‌نمایش اطلاع‌رسانی\n\n${draft.body}\n\nگیرندگان را انتخاب کنید.`, {
   inline_keyboard: [[{ text: audienceLabel.all, callback_data: `announce-all:${draft.id}` }],
     [{ text: audienceLabel.accounts, callback_data: `announce-accounts:${draft.id}` }],
-    [{ text: 'لغو', callback_data: `announce-cancel:${draft.id}` }]],
+    [{ text:'افراد مشخص', callback_data:'announce-people:'+draft.id },
+      { text:'گروه‌های ذخیره‌شده', callback_data:'announce-groups:'+draft.id }],
+    abortSelection(draft.id)],
 });
 
 function editAnnouncement(chat: string, messageId: number | undefined, text: string, reply_markup = { inline_keyboard: [] as { text: string; callback_data: string }[][] }) {
@@ -60,11 +72,16 @@ function editAnnouncement(chat: string, messageId: number | undefined, text: str
     .catch(() => send(chat, text, reply_markup));
 }
 
-export async function openAnnouncement(chat: string) {
+async function saveComposer(chat:string, announcementId:string|null, replace = true) {
   const id = randomUUID();
   await supabase('/rest/v1/portal_announcement_composers?on_conflict=admin_telegram_id', 'POST', {
-    admin_telegram_id:chat, id, expires_at:new Date(Date.now()+900_000).toISOString(),
-  }, false, undefined, 'resolution=merge-duplicates');
+    admin_telegram_id:chat, id, announcement_id:announcementId, expires_at:new Date(Date.now()+900_000).toISOString(),
+  }, false, undefined, replace?'resolution=merge-duplicates':'resolution=ignore-duplicates');
+  return id;
+}
+
+export async function openAnnouncement(chat: string) {
+  const id = await saveComposer(chat,null);
   await send(chat, 'متن اطلاع‌رسانی را در چت بفرستید تا پیش‌نمایش را ببینید.', {
     inline_keyboard:[[{text:'لغو',callback_data:`announce-stop:${id}`}]],
   });
@@ -73,13 +90,32 @@ export async function openAnnouncement(chat: string) {
 export async function announcementInput(chat: string, messageId: number | undefined, text: string, legacyReply?: number) {
   const cancel = text === '/cancel' || text === 'لغو';
   if (!cancel && (!text || text.startsWith('/') || !Number.isSafeInteger(messageId))) return false;
-  const [pending] = await write<{ id:string }[]>('portal_announcement_composers','DELETE',undefined,{
-    admin_telegram_id:`eq.${chat}`, expires_at:`gt.${new Date().toISOString()}`, select:'id',
+  const [pending] = await write<{ id:string;announcement_id?:string|null }[]>('portal_announcement_composers','DELETE',undefined,{
+    admin_telegram_id:`eq.${chat}`, expires_at:`gt.${new Date().toISOString()}`, select:'id,announcement_id',
   });
   if (!pending && !legacyReply) return false;
   if (legacyReply) await telegram('deleteMessage', { chat_id:chat, message_id:legacyReply }).catch(() => {});
   if (cancel) await send(chat, 'اطلاع‌رسانی لغو شد.');
-  else await previewAnnouncement(chat, messageId!, text);
+  else if (pending?.announcement_id) {
+    const filter = draftFilter(chat,pending.announcement_id);
+    const [draft] = await query<Draft[]>('portal_announcements',filter);
+    if (!draft) await send(chat,'این پیش‌نمایش دیگر در دسترس نیست.');
+    else {
+      try {
+        const audience = [...new Set(text.toLowerCase().split(/[\s,،]+/).filter(Boolean))];
+        if (!audience.length || audience.length>100 || audience.some(name=>!compatibleUsernamePattern.test(name))) {
+          throw new PortalError(422,'نام کاربری ۱ تا ۱۰۰ حساب را وارد کنید.');
+        }
+        await showSelectedPreview(chat,undefined,draft,filter,audience);
+      } catch (error) {
+        if (!(error instanceof PortalError) || error.status !== 422) throw error;
+        const id = await saveComposer(chat,draft.id,false);
+        await send(chat,error.message+'\nنام‌های کاربری را دوباره بفرستید.',{
+          inline_keyboard:[[{text:'لغو انتخاب',callback_data:'announce-stop:'+id}]],
+        });
+      }
+    }
+  } else await previewAnnouncement(chat, messageId!, text);
   return true;
 }
 
@@ -109,10 +145,11 @@ export async function previewAnnouncement(chat: string, sourceMessageId: number,
 export async function decideAnnouncement(callback: ReviewCallback) {
   if (typeof callback.id !== 'string') return;
   const answer = (text: string) => telegram('answerCallbackQuery', { callback_query_id: callback.id, text }).catch(() => {});
-  const [action, id] = (typeof callback.data === 'string' ? callback.data : '').split(':');
+  const [action, rawId, detail] = (typeof callback.data === 'string' ? callback.data : '').split(':');
+  const id = action==='announce-group' && /^[\w-]{22}$/.test(rawId??'') ? expandId(rawId) : rawId;
   const chat = callback.message?.chat;
   if (chat?.type !== 'private' || chat.id !== callback.from?.id || !await botAllowed(String(chat.id),action==='announce-status'?'delivery':'broadcast',admins().includes(String(chat.id)))
-    || !uuidPattern.test(id ?? '') || !['announce-send', 'announce-all', 'announce-accounts', 'announce-send-all', 'announce-send-accounts', 'announce-cancel', 'announce-stop', 'announce-status'].includes(action)) {
+    || !uuidPattern.test(id ?? '') || !['announce-send', 'announce-all', 'announce-accounts', 'announce-send-all', 'announce-send-accounts', 'announce-cancel', 'announce-stop', 'announce-status', ...selectedActions].includes(action)) {
     await answer('اجازهٔ انجام این کار را ندارید.');
     return;
   }
@@ -129,9 +166,7 @@ export async function decideAnnouncement(callback: ReviewCallback) {
     else await send(owner, status.text, status.reply_markup);
     return answer('وضعیت تازه شد.');
   }
-  const filter = {
-    id: `eq.${id}`, admin_telegram_id: `eq.${owner}`, state: 'eq.draft', expires_at: `gt.${new Date().toISOString()}`, select: 'id,body',
-  };
+  const filter = draftFilter(owner,id);
 
   const stale = 'این پیش‌نمایش قبلاً بررسی شده یا منقضی شده است.';
   if (action === 'announce-stop') {
@@ -142,10 +177,59 @@ export async function decideAnnouncement(callback: ReviewCallback) {
     return;
   }
   if (action === 'announce-cancel') {
-    const [draft] = await write<Draft[]>('portal_announcements', 'PATCH', { state: 'cancelled' }, filter);
+    const [draft] = await write<Draft[]>('portal_announcements', 'PATCH', { state: 'cancelled', selected_profile_ids:null, selection_key:null }, filter);
     if (!draft) return answer(stale);
     await answer('لغو شد.');
     await edit('اطلاع‌رسانی لغو شد.');
+    return;
+  }
+
+  if (selectedActions.includes(action)) {
+    const [draft] = await query<Draft[]>('portal_announcements',filter);
+    if (!draft) return answer(stale);
+    if (action==='announce-people') {
+      const composer = await saveComposer(owner,id);
+      await answer('نام‌های کاربری را بفرستید.');
+      await send(owner,'نام کاربری حساب‌های فعال متصل به تلگرام را با فاصله یا ویرگول بفرستید. حداکثر ۱۰۰ حساب.',{
+        inline_keyboard:[[{text:'لغو انتخاب',callback_data:'announce-stop:'+composer}]],
+      });
+      return;
+    }
+    if (action==='announce-picked') {
+      if (!/^[a-f0-9]{8}$/.test(detail??'') || typeof messageId!=='number' || !Number.isSafeInteger(messageId) || messageId<=0) return answer(stale);
+      const count = await rpc<number|null>('portal_enqueue_bot_selection',{p_id:id,p_admin:owner,p_message:messageId,p_key:detail});
+      if (count===null) return answer(stale);
+      if (!count) return answer('هیچ گیرندهٔ فعال و متصل به تلگرام پیدا نشد.');
+      await answer('ارسال در صف قرار گرفت.');
+      await editAnnouncement(owner,messageId,'اطلاع‌رسانی انتخابی در صف است.\nگیرندگان '+count.toLocaleString('fa-IR')+' نفر',statusButtons(id));
+      return;
+    }
+    const identity = await accountForChat(owner);
+    if (!identity?.active) return answer('برای انتخاب گروه، ابتدا حساب فعال سایت را به ربات وصل کنید.');
+    if (action==='announce-groups') {
+      const offset = Number(detail??0);
+      if (!Number.isSafeInteger(offset) || offset<0 || offset>5000) return answer(stale);
+      const groups = await query<{id:string;name:string}[]>('portal_quiz_student_groups',{
+        owner_id:'eq.'+identity.id,select:'id,name',order:'name.asc,id.asc',offset:String(offset),limit:'9',
+      });
+      if (!groups.length) return answer('گروه ذخیره‌شده‌ای برای حساب شما وجود ندارد.');
+      const rows = groups.slice(0,8).map(group=>[{text:group.name,callback_data:['announce-group',shortId(id),shortId(group.id)].join(':')}]);
+      if (groups.length>8) rows.push([{text:'گروه‌های بیشتر',callback_data:'announce-groups:'+id+':'+(offset+8)}]);
+      rows.push(abortSelection(id));
+      await answer('گروه را انتخاب کنید.');
+      await editAnnouncement(owner,messageId,'از میان گروه‌های حساب خود، گیرندگان پیام را انتخاب کنید.',{inline_keyboard:rows});
+      return;
+    }
+    if (!/^[\w-]{22}$/.test(detail??'') || !uuidPattern.test(expandId(detail))) return answer(stale);
+    try {
+      const data = await studentGroups('quiz:group-members',{id:expandId(detail)},identity.id);
+      if (!data.group || !('students' in data.group) || !data.group.students.length) return answer('این گروه دانشجوی فعالی ندارد.');
+      await showSelectedPreview(owner,messageId,draft,filter,data.group.students.map(student=>student.username),data.group.name);
+      await answer('گیرندگان را بررسی کنید.');
+    } catch (error) {
+      if (!(error instanceof PortalError) || ![404,422].includes(error.status)) throw error;
+      await answer(error.status===404 ? 'گروه در حساب شما پیدا نشد.' : error.message);
+    }
     return;
   }
 
@@ -165,6 +249,34 @@ export async function decideAnnouncement(callback: ReviewCallback) {
   if (count === null) return answer(stale);
   await answer('ارسال در صف قرار گرفت.');
   await editAnnouncement(owner, messageId, `اطلاع‌رسانی برای «${audienceLabel[audience]}» در صف ارسال است.\n\nتعداد گیرندگان: ${count.toLocaleString('fa-IR')}`, statusButtons(id));
+}
+
+function draftFilter(chat:string,id:string) {
+  return {id:'eq.'+id,admin_telegram_id:'eq.'+chat,state:'eq.draft',expires_at:'gt.'+new Date().toISOString(),select:'id,body'};
+}
+
+async function showSelectedPreview(chat:string,messageId:number|undefined,draft:Draft,filter:ReturnType<typeof draftFilter>,selected:string[],group?:string) {
+  const recipients = await query<{id:string;username:string}[]>('portal_profiles',{
+    username:'in.('+selected.map(name=>'"'+name+'"').join(',')+')',active:'eq.true',telegram_id:'not.is.null',
+    select:'id,username', order:'username.asc',
+  });
+  if (!recipients.length) throw new PortalError(422,'هیچ حساب فعال متصل به تلگرام پیدا نشد.');
+  const skipped = selected.length-recipients.length;
+  if (!group && skipped) {
+    const found = new Set(recipients.map(recipient=>recipient.username));
+    const missing = selected.filter(name=>!found.has(name)).slice(0,5).join('، ');
+    throw new PortalError(422,'این حساب‌ها فعال یا متصل به تلگرام نیستند. '+missing+(skipped>5?'، …':''));
+  }
+  const key = randomUUID().slice(0,8);
+  const [saved] = await write<Draft[]>('portal_announcements','PATCH',{selected_profile_ids:recipients.map(recipient=>recipient.id),selection_key:key},filter);
+  if (!saved) return send(chat,'این پیش‌نمایش دیگر در دسترس نیست.');
+  const sample = recipients.slice(0,2).map(recipient=>recipient.username).join('، ') + (recipients.length>2 ? '، …' : '');
+  const summary = 'گیرندگان '+recipients.length.toLocaleString('fa-IR')+' نفر'+(group?' از گروه '+group:'');
+  const note = skipped ? '\n'+skipped.toLocaleString('fa-IR')+' حساب غیرمتصل کنار گذاشته شد.' : '';
+  await editAnnouncement(chat,messageId,`${summary}\n${sample}${note}\n\n${draft.body}`,{
+    inline_keyboard:[[{text:'تأیید و ارسال فقط به این افراد',callback_data:['announce-picked',draft.id,key].join(':')}],
+      abortSelection(draft.id)],
+  });
 }
 
 interface Delivery { announcement_id: string; chat_id: string; body: string; attempts: number }

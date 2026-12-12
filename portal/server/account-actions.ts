@@ -1,6 +1,7 @@
+import { persianName } from './account-names.js';
 import { botAllowed, botGrants } from './admin-grants.js';
 import { admins, reviewStatusText, type ReviewCallback } from './account-review.js';
-import { PortalError, query, rpc, uuidPattern, write } from './portal-store.js';
+import { field, PortalError, query, rpc, uuidPattern, write } from './portal-store.js';
 import { telegram } from './telegram-delivery.js';
 import { jalaliDateLabel } from '../client/utils/jalali.js';
 import { jetonGrantLabel } from '../jetons.js';
@@ -243,4 +244,52 @@ export async function handleAccountCallback(callback: ReviewCallback, refresh: (
     await send(chat, reasonPrompt(operation, target.id, messageId), { force_reply: true, selective: true });
     await editCard(chat, messageId, `${operationLabels[operation]} حساب ${fullName(target)} در انتظار ثبت علت است.`, refreshButtons(id));
   }
+}
+
+const protectedStudent = (target: AccountDetails) => target.username === managementOwner().username ||
+  [target.telegram_id, target.former_telegram_id].some(chat => chat !== null && protectedAdmins().includes(chat));
+
+async function managedStudent(id: string) {
+  const account = await accountById(id);
+  if (!account || account.role !== 'student') throw new PortalError(404,'حساب دانشجو پیدا نشد.');
+  return account;
+}
+
+export async function studentAccountDetail(id: string, actor: string, includeNumber: boolean) {
+  const target = await managedStudent(id);
+  return {student:{username:target.username,firstName:target.first_name,lastName:target.last_name,
+    studentNumber:includeNumber ? target.student_number : undefined,active:target.active,linked:target.telegram_id !== null,
+    approvedAt:target.approved_at,approved:target.review_status==='approved',
+    manageable:id!==actor && target.review_status==='approved' && !protectedStudent(target)}};
+}
+
+export async function editStudentAccount(id: string, actor: string, body: Record<string,unknown>) {
+  const target = await managedStudent(id);
+  if (id === actor || target.review_status !== 'approved' || protectedStudent(target)) throw new PortalError(403,'این حساب قابل ویرایش نیست.');
+  const first = persianName(field(body,'firstName'),'نام','firstName');
+  const last = persianName(field(body,'lastName'),'نام خانوادگی','lastName');
+  if (field(body,'expectedFirstName') !== target.first_name || field(body,'expectedLastName') !== target.last_name) {
+    throw new PortalError(409,'اطلاعات حساب تغییر کرده است. پنجره را ببندید و دوباره باز کنید.');
+  }
+  const [changed] = await write<{id:string}[]>('portal_profiles','PATCH',{
+    first_name:first,last_name:last,
+  },{
+    id:'eq.'+id, role:'eq.student', review_status:'eq.approved', first_name:'eq.'+target.first_name,last_name:'eq.'+target.last_name,
+    telegram_id:target.telegram_id?'eq.'+target.telegram_id:'is.null',
+    former_telegram_id:target.former_telegram_id?'eq.'+target.former_telegram_id:'is.null', select:'id',
+  });
+  if (!changed) throw new PortalError(409,'اطلاعات حساب تغییر کرده است. پنجره را ببندید و دوباره باز کنید.');
+  return studentAccountDetail(id,actor,true);
+}
+
+export async function purgeStudentAccount(id: string, actor: string, body: Record<string,unknown>) {
+  const target = await managedStudent(id);
+  if (id === actor || target.review_status !== 'approved' || protectedStudent(target)) throw new PortalError(403,'حذف این حساب مجاز نیست.');
+  if (field(body,'confirmUsername').trim() !== target.username) throw new PortalError(422,'نام کاربری همین دانشجو را برای تأیید وارد کنید.');
+  const state = await rpc<string>('portal_purge_student_account',{
+    p_id:id,p_actor:actor,p_confirm:target.username,p_protected:protectedAdmins(),p_owner_username:managementOwner().username,
+  });
+  if (state==='playing') throw new PortalError(409,'دانشجو در یک بازی فعال است. پس از پایان بازی دوباره اقدام کنید.');
+  if (state!=='purged') throw new PortalError(409,'وضعیت حساب تغییر کرده است. پنجره را دوباره باز کنید.');
+  return {outcome:'purged'};
 }

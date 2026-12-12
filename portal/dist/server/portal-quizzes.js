@@ -85,6 +85,7 @@ async function studentGroups(action, body, ownerId) {
   if (action === "quiz:group-members") {
     const [group2] = await query(table, { ...scoped, select: "id,name,student_ids", limit: "1" });
     if (!group2) throw new PortalError(404, "\u06AF\u0631\u0648\u0647 \u062F\u0627\u0646\u0634\u062C\u0648\u06CC\u06CC \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
+    if (!group2.student_ids.length) return { group: { id: group2.id, name: group2.name, students: [] } };
     const students2 = await query("portal_profiles", {
       id: "in.(" + group2.student_ids.join(",") + ")",
       role: "eq.student",

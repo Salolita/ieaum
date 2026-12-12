@@ -1,3 +1,4 @@
+import { persianName } from '../server/account-names.js';
 import { quizDraftBodyBytes, quizGenerationBodyBytes } from '../quiz-questions.js';
 import {
   cookieValue, currentProfile, digest, field, limit, PortalError,
@@ -24,15 +25,6 @@ async function endPreviousSession(request: Request) {
 function checkPassword(password: string) {
   if (Array.from(password).length < 8) throw new PortalError(422, 'رمز عبور باید دست‌کم ۸ نویسه داشته باشد.', 'password');
   if (new TextEncoder().encode(password).length > 72) throw new PortalError(422, 'رمز عبور بیش از حد طولانی است. رمز کوتاه‌تری انتخاب کنید.', 'password');
-}
-
-function persianName(value: string, label: string, name: string) {
-  const cleaned = value.trim();
-  if (!cleaned) throw new PortalError(422, `${label} را وارد کنید.`, name);
-  if (cleaned.length > 80) throw new PortalError(422, `${label} باید حداکثر ۸۰ نویسه باشد.`, name);
-  if (!/^[آاأإبپتثجچحخدذرزژسشصضطظعغفقکكگلمنوهۀیيىؤئءـ\u064B-\u0655]+(?:[ \u200c]+[آاأإبپتثجچحخدذرزژسشصضطظعغفقکكگلمنوهۀیيىؤئءـ\u064B-\u0655]+)*$/u.test(cleaned)
-    || !/\p{L}/u.test(cleaned.replaceAll('ـ', ''))) throw new PortalError(422, `${label} را با حروف فارسی وارد کنید.`, name);
-  return cleaned;
 }
 
 function usernameField(body: Record<string, unknown>, legacy = false) {

@@ -5,6 +5,11 @@ Object.assign(process.env,{TELEGRAM_WEBHOOK_SECRET:'fixture-hook',TELEGRAM_ADMIN
 const first='00000000-0000-4000-8000-000000000001';
 const second='00000000-0000-4000-8000-000000000002';
 const third='00000000-0000-4000-8000-000000000003';
+const fourth='00000000-0000-4000-8000-000000000004';
+const fifth='00000000-0000-4000-8000-000000000005';
+const group={id:'00000000-0000-4000-8000-000000000006',name:'گروه آزمایشی',student_ids:[second]};
+const student={id:second,username:'sample',telegram_id:'300'};
+const teacher={id:third,username:'sample_teacher',telegram_id:'302'};
 const db=new Map();
 const composers=new Map();
 const contacts=new Map();
@@ -45,6 +50,15 @@ globalThis.fetch=async (url,options)=>{
     for(const chat_id of receivers)deliveries.push({announcement_id:draft.id,chat_id,body:draft.body,state:'pending',attempts:0});
     return Response.json(receivers.size);
   }
+  if(req.pathname.endsWith('/portal_enqueue_bot_selection')){
+    const draft=db.get(data.p_id);
+    if(!draft || draft.admin_telegram_id!==data.p_admin || draft.state!=='draft' || draft.selection_key!==data.p_key)return Response.json(null);
+    const receivers=[student,teacher].filter(profile=>draft.selected_profile_ids.includes(profile.id));
+    draft.state='sending';
+    draft.confirm_message_id=data.p_message;
+    for(const {telegram_id:chat_id} of receivers)deliveries.push({announcement_id:draft.id,chat_id,body:draft.body,state:'pending',attempts:0});
+    return Response.json(receivers.length);
+  }
   if(req.pathname.endsWith('/portal_claim_announcement_deliveries')){
     const pending=deliveries.filter(delivery=>delivery.state==='pending').slice(0,data.p_count);
     for(const delivery of pending){delivery.state='sending';delivery.attempts++;}
@@ -81,12 +95,19 @@ globalThis.fetch=async (url,options)=>{
     return Response.json([]);
   }
   if(req.pathname.endsWith('/portal_profiles')){
+    if(filter.get('telegram_id')==='eq.100')return Response.json([{id:first,active:true}]);
+    if(filter.get('id')==='in.('+second+')')return Response.json([student]);
+    if(filter.get('username'))return Response.json([student,teacher].filter(profile=>filter.get('username').includes('"'+profile.username+'"')));
     if(filter.get('active')==='eq.true' && filter.get('telegram_id')==='not.is.null')return Response.json([{telegram_id:'300'},{telegram_id:'301'}]);
     return Response.json([]);
   }
+  if(req.pathname.endsWith('/portal_quiz_student_groups')){
+    assert.equal(filter.get('owner_id'),'eq.'+first);
+    return Response.json([group]);
+  }
   if(req.pathname.endsWith('/portal_announcements')){
     if(options.method==='POST'){
-      const id=[first,second,third][data.source_message_id-1];
+      const id=[first,second,third,fourth,fifth][data.source_message_id-1];
       if(db.has(id))return Response.json({}, {status:409});
       const saved={id,...data,state:'draft'}; db.set(id,saved); return Response.json([saved]);
     }
@@ -168,4 +189,35 @@ await callback(100,'announce-send-all:'+third);
 await deliverQueuedAnnouncements();
 assert.deepEqual(telegram.filter(entry=>entry.method==='sendMessage'&&entry.text==='Everyone').map(entry=>entry.chat_id).sort(),['100','200','300']);
 assert.equal(deliveries.length,0);
+
+const buttonFor = prefix => telegram.findLast(entry=>entry.reply_markup?.inline_keyboard?.flat().some(button=>button.callback_data.startsWith(prefix)))
+  .reply_markup.inline_keyboard.flat().find(button=>button.callback_data.startsWith(prefix)).callback_data;
+await message(100,announcementLabel);
+await message(100,'Selected recipients',{message_id:4});
+await callback(100,buttonFor('announce-people:'));
+await message(100,'absent',{message_id:40});
+assert.match(telegram.at(-1).text,/هیچ حساب فعال متصل به تلگرام پیدا نشد/);
+await message(100,'sample_teacher',{message_id:41});
+const firstSelection=buttonFor('announce-picked:'+fourth);
+await callback(100,firstSelection);
+assert.deepEqual(deliveries.map(row=>row.chat_id),['302']);
+await deliverQueuedAnnouncements();
+assert.deepEqual(telegram.filter(entry=>entry.method==='sendMessage'&&entry.text==='Selected recipients').map(entry=>entry.chat_id),['302']);
+
+await message(100,announcementLabel);
+await message(100,'Saved group only',{message_id:5});
+await callback(100,buttonFor('announce-groups:'));
+const groupButton=buttonFor('announce-group:');
+assert.ok(Buffer.byteLength(groupButton)<=64);
+await callback(100,groupButton);
+const expiredSelection=buttonFor('announce-picked:'+fifth);
+await callback(100,groupButton);
+const selection=buttonFor('announce-picked:'+fifth);
+assert.notEqual(selection,expiredSelection);
+await callback(100,expiredSelection);
+assert.equal(deliveries.length,0);
+await Promise.all([callback(100,selection),callback(100,selection)]);
+assert.deepEqual(deliveries.map(row=>row.chat_id),['300']);
+await deliverQueuedAnnouncements();
+assert.deepEqual(telegram.filter(entry=>entry.method==='sendMessage'&&entry.text==='Saved group only').map(entry=>entry.chat_id),['300']);
 console.log('Verified admin-only menu and confirmation, recipient selection, cancellation, duplicate protection and delivery summary.');

@@ -29,3 +29,32 @@ export declare function showProfile(chat: string, account: AccountDetails, editU
 export declare function manageAccountRow(chat: string, id: string): Promise<void>;
 export declare function handleAccountReason(chat: string, prompt: string | undefined, text: string): Promise<boolean>;
 export declare function handleAccountCallback(callback: ReviewCallback, refresh: (chat: string, hasAccount: boolean) => Promise<void>, reset: (chat: string) => Promise<void>): Promise<void>;
+export declare function studentAccountDetail(id: string, actor: string, includeNumber: boolean): Promise<{
+    student: {
+        username: string;
+        firstName: string;
+        lastName: string;
+        studentNumber: string | null | undefined;
+        active: boolean;
+        linked: boolean;
+        approvedAt: string | null;
+        approved: boolean;
+        manageable: boolean;
+    };
+}>;
+export declare function editStudentAccount(id: string, actor: string, body: Record<string, unknown>): Promise<{
+    student: {
+        username: string;
+        firstName: string;
+        lastName: string;
+        studentNumber: string | null | undefined;
+        active: boolean;
+        linked: boolean;
+        approvedAt: string | null;
+        approved: boolean;
+        manageable: boolean;
+    };
+}>;
+export declare function purgeStudentAccount(id: string, actor: string, body: Record<string, unknown>): Promise<{
+    outcome: string;
+}>;

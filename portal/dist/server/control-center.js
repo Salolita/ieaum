@@ -4,7 +4,7 @@ import { canOpenDashboard, hasSitePermission } from "../admin-permissions.js";
 import { controlCenterPresentationRoster } from "../api/erae-tori.js";
 import { attendanceAccountStatus, attendanceStatus } from "../client/utils/erae-attendance.js";
 import { csvText } from "../client/utils/csv.js";
-import { changeAccountAccess } from "./account-actions.js";
+import { changeAccountAccess, studentAccountDetail, editStudentAccount, purgeStudentAccount } from "./account-actions.js";
 import { reviewAccountApplication } from "./account-review.js";
 import { andazReport } from "./andaz-report.js";
 import * as data from "./control-center-data.js";
@@ -53,6 +53,7 @@ const requiredPermissions = {
   "comment:reply": "comments.edit",
   "comment:delete": "comments.edit",
   accounts: "accounts",
+  "account:student": "accounts",
   "account:enable": "accounts.edit",
   "account:disable": "accounts.edit",
   "account-reviews": "account-reviews",
@@ -222,6 +223,16 @@ async function perform(profile, body, owner, grants) {
       return moderateComment(profile.id, { ...body, action: action.slice(8) });
     case "accounts":
       return reply(await data.accountRows(body, false, includeNumbers));
+    case "account:student":
+      return reply(await studentAccountDetail(data.requireId(body), profile.id, includeNumbers));
+    case "account:student-edit":
+    case "account:student-purge": {
+      if (!owner) throw new PortalError(403, "\u0648\u06CC\u0631\u0627\u06CC\u0634 \u0648 \u062D\u0630\u0641 \u062F\u0627\u0626\u0645\u06CC \u062D\u0633\u0627\u0628 \u0641\u0642\u0637 \u062F\u0631 \u0627\u062E\u062A\u06CC\u0627\u0631 \u0645\u0627\u0644\u06A9 IEAUM \u0627\u0633\u062A.");
+      const id = data.requireId(body);
+      if (id === profile.id) throw new PortalError(403, "\u062D\u0633\u0627\u0628 \u0645\u0627\u0644\u06A9 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A.");
+      await limit("control-center-account:" + profile.id, 24);
+      return reply(action === "account:student-edit" ? await editStudentAccount(id, profile.id, body) : await purgeStudentAccount(id, profile.id, body));
+    }
     case "account-reviews":
       return reply(await data.accountRows(body, true, includeNumbers));
     case "account:enable":
