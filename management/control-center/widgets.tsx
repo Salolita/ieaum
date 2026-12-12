@@ -8,19 +8,20 @@ export type Query = Record<string, unknown> & {action:string};
 export const rangeOptions = [['today','امروز'],['7d','۷ روز اخیر'],['30d','۳۰ روز اخیر'],['90d','۹۰ روز اخیر']] as const;
 export const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
-export function useData<T>(payload: Query, revision = 0) {
+export function useData<T>(payload: Query, revision = 0, enabled = true) {
   const key = JSON.stringify(payload);
   const [snapshot,setSnapshot] = useState<{key:string; revision:number; value?:T; error?:string}>();
   const [retry,setRetry] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     api<T>(JSON.parse(key),controller.signal).then(
       value=>{if(!controller.signal.aborted)setSnapshot({key, revision, value});},
       failure=>{if(!controller.signal.aborted)setSnapshot({key, revision, error:errorMessage(failure)});},
     );
     return () => controller.abort();
-  },[key,revision,retry]);
-  const current = snapshot?.key===key && snapshot.revision===revision ? snapshot : undefined;
+  },[enabled,key,revision,retry]);
+  const current = enabled && snapshot?.key===key && snapshot.revision===revision ? snapshot : undefined;
   return {value:current?.value,error:current?.error,retry:()=>{setSnapshot(undefined);setRetry(count=>count+1);}};
 }
 
