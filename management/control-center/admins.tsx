@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { botPermissions, sitePermissions, type AdminChannel, type AdminGrant } from '../../portal/admin-permissions';
+import { botPermissions, brandHubPermissions, sitePermissions, type AdminChannel, type AdminGrant } from '../../portal/admin-permissions';
 import { navigation } from './registry';
 import { api, errorMessage } from './api';
 import { LoadState, useData } from './widgets';
@@ -33,6 +33,7 @@ function GrantList({channel}:{channel:AdminChannel}) {
     ...navigation.map(group=>[group.label,catalog.filter(([id])=>group.routes.some(([route])=>id===route||id.startsWith(route+'.')))] as const),
     ['مدیریت IEAUM',catalog.filter(([id])=>id.startsWith('legacy.'))],
     ['مدیریت ژتون‌ها',catalog.filter(([id])=>id.startsWith('jetons.'))],
+    ['برند هاب',Object.entries(brandHubPermissions)],
   ] as const : [['عملیات ربات',catalog]] as const;
   const select=(value:Draft)=>{setDraft(value);setError('');setNotice('');};
   async function save(permissions:string[]) {
@@ -74,6 +75,14 @@ function GrantList({channel}:{channel:AdminChannel}) {
       }}>{person.name} · <bdi>{person.studentNumber}</bdi></button>):'حساب دانشجویی فعالی پیدا نشد.'}</div>}
     {error&&<p role="alert" className="cc-error">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
+    {records.value?<section className="cc-card cc-stack"><h2>{labels[channel]}</h2>
+      {records.value.rows.length?records.value.rows.map(row=><div className="cc-actions" key={row.subject}>
+        <bdi>{row.name??row.subject}</bdi>
+        <button type="button" className="cc-button" disabled={busy} onClick={()=>select(row)}>ویرایش مجوزها</button>
+      </div>):<p>ادمینی برای این بخش تعریف نشده است.</p>}
+      <div className="cc-actions"><button type="button" className="cc-button" disabled={!page||busy} onClick={()=>setPage(v=>v-1)}>قبلی</button>
+        <button type="button" className="cc-button" disabled={!records.value.more||busy} onClick={()=>setPage(v=>v+1)}>بعدی</button></div>
+    </section>:<LoadState error={records.error} retry={records.retry}/>}
     {draft&&<div className="cc-card cc-stack">
       <h2>مجوزهای <bdi>{draft.name??draft.subject}</bdi></h2>
       <p>مجوزهای ویرایش، دسترسی به اطلاعات همان بخش را هم فعال می‌کنند.</p>
@@ -85,13 +94,5 @@ function GrantList({channel}:{channel:AdminChannel}) {
         {draft.revision&&<button type="button" className="cc-button" disabled={busy} onClick={()=>void save([])}>لغو دسترسی</button>}
         <button type="button" className="cc-button" disabled={busy} onClick={()=>setDraft(undefined)}>انصراف</button></div>
     </div>}
-    {records.value?<section className="cc-card cc-stack"><h2>{labels[channel]}</h2>
-      {records.value.rows.length?records.value.rows.map(row=><div className="cc-actions" key={row.subject}>
-        <bdi>{row.name??row.subject}</bdi>
-        <button type="button" className="cc-button" disabled={busy} onClick={()=>select(row)}>ویرایش مجوزها</button>
-      </div>):<p>ادمینی برای این بخش تعریف نشده است.</p>}
-      <div className="cc-actions"><button type="button" className="cc-button" disabled={!page||busy} onClick={()=>setPage(v=>v-1)}>قبلی</button>
-        <button type="button" className="cc-button" disabled={!records.value.more||busy} onClick={()=>setPage(v=>v+1)}>بعدی</button></div>
-    </section>:<LoadState error={records.error} retry={records.retry}/>}
   </div>;
 }

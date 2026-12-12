@@ -53,24 +53,44 @@ export function Overlay({title,label,drawer=false,children,onClose}: {
   </dialog>;
 }
 
-export function LongText({title,text}: {title:string;text:string}) {
+export function LongText({title,text,inline=false}: {title:string;text:string;inline?:boolean}) {
   const [open,setOpen]=useState(false);
+  const [clipped,setClipped]=useState(false);
+  const preview=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const node=preview.current;
+    if (!node) return;
+    let active=true;
+    const measure=()=>{if(active)setClipped(node.scrollHeight>node.clientHeight+1);};
+    const observer=new ResizeObserver(measure);
+    observer.observe(node);
+    void document.fonts.ready.then(measure);
+    measure();
+    return ()=>{active=false;observer.disconnect();};
+  },[inline,text]);
+  const button=<button className="cc-button cc-more" type="button" onClick={()=>setOpen(true)}>مشاهده بیشتر</button>;
+  const overlay=open&&<Overlay title={title} label={title} onClose={()=>setOpen(false)}>
+    <p className="cc-long-text" dir="auto">{text}</p>
+  </Overlay>;
+  if (inline) return <div className="cc-inline-preview">
+    <bdi ref={preview} className="cc-text-preview">{text}</bdi>
+    {clipped&&button}
+    {overlay}
+  </div>;
   if ([...text].length<=120 && (text.match(/\n/g)?.length??0)<3) return <bdi>{text}</bdi>;
   return <>
     <bdi className="cc-text-preview">{text}</bdi>
-    <button className="cc-button cc-more" type="button" onClick={()=>setOpen(true)}>مشاهده بیشتر</button>
-    {open&&<Overlay title={title} label={title} onClose={()=>setOpen(false)}>
-      <p className="cc-long-text" dir="auto">{text}</p>
-    </Overlay>}
+    {button}
+    {overlay}
   </>;
 }
 
-export function Rows({columns,rows,actions,tableClass}: {tableClass?:string;columns:readonly string[];rows:ControlRow[];actions?:(row:ControlRow)=>ReactNode}) {
+export function Rows({columns,rows,actions,tableClass,inlinePreviewColumn}: {tableClass?:string;columns:readonly string[];rows:ControlRow[];actions?:(row:ControlRow)=>ReactNode;inlinePreviewColumn?:number}) {
   if (!rows.length) return <div className="cc-card cc-state" role="status">رکوردی برای نمایش پیدا نشد.</div>;
   return <div className="cc-card cc-table-wrap" tabIndex={0} role="region" aria-label="جدول نتایج">
     <table className={tableClass}><thead><tr>{columns.map(column=><th key={column} scope="col">{column}</th>)}{actions&&<th scope="col">عملیات</th>}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}>{row.cells.map((cell,index)=><td key={index}>{typeof cell==='string'
-        ?<LongText title={columns[index]??'جزئیات'} text={cell}/>:<bdi>{displayCell(cell)}</bdi>}</td>)}
+        ?<LongText title={columns[index]??'جزئیات'} text={cell} inline={index===inlinePreviewColumn}/>:<bdi>{displayCell(cell)}</bdi>}</td>)}
         {actions&&<td className="cc-row-actions"><div className="cc-actions">{actions(row)}</div></td>}</tr>)}</tbody></table>
   </div>;
 }

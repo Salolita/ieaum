@@ -18,6 +18,8 @@ import '../portal/client/index.css';
 import './style.css';
 
 const ticket = takeSiteTicket();
+const brandChallenge = new URLSearchParams(location.hash.slice(1)).get('brand-challenge');
+if (brandChallenge!==null) history.replaceState(null,'',location.pathname+location.search);
 const liveCodePopupNotice = 'برای باز کردن اجرای زنده کد در تب جدید، روی لینک زیر بزنید.';
 const destination = new URLSearchParams(location.search).get('next');
 const quizManagement = new URLSearchParams(location.search).get('quizzes') === 'manage';
@@ -40,6 +42,7 @@ function Panel() {
   const authenticatedAdmin = Boolean(account && account === controlCenterAccount);
   const isOwner = authenticatedAdmin && dashboardAccess?.owner!==false;
   const canAccessControlCenter = authenticatedAdmin && (isOwner || canOpenDashboard(dashboardAccess?.permissions??[]));
+  const brandHub = authenticatedAdmin ? dashboardAccess?.brandHub : undefined;
   const jetonRights = (['add','remove'] as const).filter(op=>authenticatedAdmin && (isOwner || dashboardAccess?.permissions?.includes(op==='add'?'jetons.add':'jetons.remove')));
   useEffect(() => {
     async function load() {
@@ -57,6 +60,30 @@ function Panel() {
   useEffect(() => {
     if (account) void portal({ action: 'service:opened', target: quizManagement ? 'quizzes' : 'panel' }).catch(() => {});
   }, [account,quizManagement]);
+
+  useEffect(() => {
+    if (!account || brandChallenge===null) return;
+    const controller = new AbortController();
+    const challenge = brandChallenge;
+    async function enterBrandHub(start: string | undefined) {
+      if (!start || !/^[a-f0-9]{64}$/.test(challenge)) throw Error('ورود به برند هاب ممکن نیست. از دکمهٔ برند هاب در نمایه دوباره اقدام کنید.');
+      const response = await fetch('/api/account?brandHub=issue',{method:'POST',cache:'no-store',signal:controller.signal,
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge})});
+      const result = await response.json().catch(()=>null);
+      if (!response.ok || !/^[A-Za-z0-9_-]{32}$/.test(result?.code??'')) {
+        throw Error(result?.error??'ورود به برند هاب انجام نشد. دوباره تلاش کنید.');
+      }
+      if (!controller.signal.aborted) {
+        const target = new URL('/',start);
+        target.hash = new URLSearchParams({'brand-code':result.code}).toString();
+        location.replace(target.href);
+      }
+    }
+    checkControlCenterAccess(controller.signal).then(result=>enterBrandHub(result.brandHub)).catch(failure=>{
+      if (!controller.signal.aborted) setAlert(failure.message);
+    });
+    return () => controller.abort();
+  }, [account]);
 
   useEffect(() => {
     setCanManage(false);
@@ -126,12 +153,13 @@ function Panel() {
       <button type="button" onClick={() => setAlert(uniLudoTelegramOnly)}>{uniLudoLabel}</button>
       <button type="button" onClick={() => setAlert(notesSiteNotice)}>{notesLabel}</button>
     </nav>}
-    {account && (canManage || canManageQuizzes || legacyAccess || canAccessControlCenter || jetonRights.length>0) && <div className="panel-admin">
+    {account && (canManage || canManageQuizzes || legacyAccess || canAccessControlCenter || jetonRights.length>0 || brandHub) && <div className="panel-admin">
       <hr />
       <nav className="panel-services" aria-labelledby="panel-admin-heading">
-        <h2 id="panel-admin-heading">اختصاصی مدیر</h2>
+        <h2 id="panel-admin-heading">{isOwner || canManage ? 'اختصاصی مدیر' : 'اختصاصی ادمین‌ها'}</h2>
         {(canManage || canManageQuizzes || legacyAccess) && <a href="/management/">مدیریت IEAUM</a>}
         {canAccessControlCenter && <a href={controlCenterPath}>داشبورد مدیریت جامع</a>}
+        {brandHub && <a href={brandHub}>برند هاب</a>}
         {jetonRights.length>0 && <button type="button" aria-haspopup="dialog" onClick={()=>setJetonsOpen(true)}>{jetonGrantLabel}</button>}
       </nav>
     </div>}

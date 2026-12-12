@@ -31,7 +31,7 @@ export function AndazPage() {
     </div>
     <Notice>{status||'خروجی شامل همهٔ نتیجه‌های آخرین جست‌وجوی اعمال‌شده است.'}</Notice>
     {result.value ? format==='passed'?
-      <><Rows columns={['نام و نام خانوادگی','نام کاربری','شمارهٔ دانشجویی','تعداد درس','دروس گذرانده']}
+      <><Rows columns={['نام و نام خانوادگی','نام کاربری','شمارهٔ دانشجویی','تعداد درس','دروس گذرانده']} inlinePreviewColumn={4}
         rows={result.value.rows.map(row=>({id:row.username,cells:[row.name,row.username,row.studentNumber,row.courses.length,
           row.courses.map(course=>course.title+' ('+numbers.format(course.credits)+' واحد)').join('، ')]}))}/>
         <div className="cc-actions"><button className="cc-button" disabled={pages.length<2} onClick={()=>setPages(pages.slice(0,-1))}>صفحهٔ قبل</button>

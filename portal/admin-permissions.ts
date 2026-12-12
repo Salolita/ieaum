@@ -1,4 +1,13 @@
+export const brandHubPermissions = {
+  'brand.essence':'هستهٔ هویت', 'brand.ecosystem':'معماری اکوسیستم', 'brand.expression':'بیان برند',
+  'brand.products':'محصولات و خدمات', 'brand.strategy':'راهبرد و توسعه', 'brand.documents':'آرشیو اسناد',
+  'brand.gallery':'گالری آیوم', 'brand.palette':'پالت رنگ',
+} as const;
+export const brandHubSections = (grants: readonly string[]) =>
+  Object.keys(brandHubPermissions).filter(right=>grants.includes(right)).map(right=>right.slice('brand.'.length));
+
 export const sitePermissions = {
+  ...brandHubPermissions,
   overview:'نمای کلی و آخرین فعالیت‌ها', services:'فهرست سرویس‌ها', usage:'نرخ استفادهٔ سرویس‌ها',
   'site-content':'مشاهدهٔ محتوای سایت', 'site-content.edit':'ویرایش محتوای سایت و تماس‌ها',
   comments:'خواندن دیدگاه‌ها', 'comments.edit':'پاسخ و حذف دیدگاه‌ها',
@@ -33,8 +42,8 @@ export function hasSitePermission(grants: readonly string[], right: SitePermissi
 }
 
 export function canOpenDashboard(grants: readonly string[]) {
-  return grants.some(right => !right.startsWith('legacy.') && !right.startsWith('jetons.'));
+  return grants.some(right => !right.startsWith('legacy.') && !right.startsWith('jetons.') && !right.startsWith('brand.'));
 }
 
-export type AdminAccess = { authorized: true; owner?: false; permissions?: SitePermission[] };
+export type AdminAccess = { authorized: true; owner?: false; permissions?: SitePermission[]; brandHub?: string };
 export type AdminGrant = { subject:string; channel:AdminChannel; permissions:string[]; revision:string; name?:string };
