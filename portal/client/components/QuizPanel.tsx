@@ -320,7 +320,7 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
         </div>
       </form>
     </details>;
-  return <section className="space-y-4" aria-labelledby="quiz-heading">
+  return <section className={view === 'groups' || view === 'report' ? 'space-y-4 quiz-section-spaced' : 'space-y-4'} aria-labelledby="quiz-heading">
     <nav aria-label="بخش‌های پنل" className="account-quiz-nav flex flex-wrap gap-2">
       <button type="button" className={button} aria-pressed={view === 'quizzes'} onClick={() => setView('quizzes')}>آزمون‌ها</button>
       {role === 'teacher'
@@ -332,8 +332,8 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
           <button type="button" className={button} aria-pressed={view === 'report'} onClick={() => setView('report')}>کارنامه آزمون‌های من</button></>}
     </nav>
     <h2 id="quiz-heading" className="account-quiz-heading text-lg font-bold">{view === 'groups' ? 'گروه‌های دانشجویی' : view === 'students' ? 'دانشجویان آزمون‌های من' : view === 'report' ? 'کارنامه آزمون‌های من' : view === 'grades' ? 'نمره‌های من' : 'آزمون‌ها'}</h2>
-    {error && <p role="alert" className="text-rose-700">{error}</p>}
-    {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-700">{notice}</p>}
+    {error && <p role="alert" className="quiz-section-feedback text-rose-700">{error}</p>}
+    {notice && <p role="status" className="quiz-section-feedback rounded-lg bg-emerald-50 p-3 text-emerald-700">{notice}</p>}
     {view === 'groups' && role === 'teacher' && <div className="quiz-form">
       {groupError ? <div className="flex flex-wrap gap-3 items-center">
         <p role="alert">{groupError}</p><button type="button" className={button} onClick={() => void loadGroups()}>تلاش دوباره</button>

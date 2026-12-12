@@ -1,4 +1,5 @@
 .quiz-form, .quiz-picker { display:grid; gap:.9rem; min-inline-size:0; }
+.quiz-section-spaced > :is(.account-quiz-heading, .quiz-section-feedback) { margin-block-end:.65rem; }
 .quiz-field { display:grid; min-inline-size:0; gap:.4rem; line-height:1.55; overflow-wrap:normal; }
 .quiz-field > small, .quiz-field > span > small { opacity:.85; }
 .quiz-field :is(input, select, textarea) { width:100%; min-inline-size:0; }
