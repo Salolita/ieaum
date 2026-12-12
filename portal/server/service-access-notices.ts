@@ -11,11 +11,11 @@ export const serviceAccessLabel = 'اعلان ورود به سرویس‌ها';
 const table = 'portal_service_access_preferences';
 const serviceNames = {
   solver:'نامرالب', presentation:'ارائه‌طوری', panel:'پنل IEAUM', quizzes:'آزمون‌ها',
-  andaz:andazTitle, talent:talentTitle, livecode:liveCodeLabel, notes:notesLabel, menchak:uniLudoLabel,
+  andaz:andazTitle, talent:talentTitle, livecode:liveCodeLabel, notes:notesLabel, menchak:uniLudoLabel, brandhub:'برند‌هاب',
 };
 export type ServiceTarget = keyof typeof serviceNames;
 export const serviceTarget = (value: string): value is ServiceTarget => Object.hasOwn(serviceNames,value);
-export const usageServices = Object.entries(serviceNames).filter(([key]) => key !== 'panel');
+export const usageServices = Object.entries(serviceNames).filter(([key]) => key !== 'panel' && key !== 'brandhub');
 
 async function isEnabled(chat: string) {
   const [preference] = await query<{enabled:boolean}[]>(table,{chat_id:'eq.'+chat,select:'enabled',limit:'1'});
@@ -23,14 +23,14 @@ async function isEnabled(chat: string) {
 }
 
 export function recordServiceTime(profileId: string, target: ServiceTarget, source: 'web' | 'bot' | 'miniapp', baseline = false) {
-  if (target === 'panel') return Promise.resolve();
+  if (target === 'panel' || target === 'brandhub') return Promise.resolve();
   return rpc('portal_service_time_pulse', {
     p_profile: profileId, p_service: target, p_source: source, p_baseline: baseline,
   }, 600).catch(() => undefined);
 }
 
 export async function notifyServiceAccess(profileId: string, chat: string | null | undefined, target: ServiceTarget) {
-  const record = target === 'panel' ? Promise.resolve()
+  const record = target === 'panel' || target === 'brandhub' ? Promise.resolve()
     : rpc('portal_record_service_usage',{p_profile:profileId,p_service:target}).catch(() => {});
   await Promise.all([record,deliverServiceNotice(profileId,chat,target)]);
 }

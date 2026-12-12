@@ -93,7 +93,7 @@ export default {
       const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
       if (action === 'service:opened' || action === 'service:time') {
         const target = field(body, 'target');
-        if (!serviceTarget(target)) throw new PortalError(400, 'سرویس معتبر نیست.');
+        if (!serviceTarget(target) || target==='brandhub') throw new PortalError(400, 'سرویس معتبر نیست.');
         const profile = await currentProfile(request);
         if (!profile) throw new PortalError(401, 'ابتدا وارد حساب IEAUM شوید.');
         if (action === 'service:time') await recordServiceTime(profile.id, target, 'web', body.baseline === true);

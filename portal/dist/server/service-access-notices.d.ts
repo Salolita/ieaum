@@ -10,6 +10,7 @@ declare const serviceNames: {
     livecode: string;
     notes: string;
     menchak: string;
+    brandhub: string;
 };
 export type ServiceTarget = keyof typeof serviceNames;
 export declare const serviceTarget: (value: string) => value is ServiceTarget;

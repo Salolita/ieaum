@@ -2,10 +2,14 @@ import { brandHubPermissions, brandHubSections } from '../admin-permissions.js';
 import { grantsForSite } from './admin-grants.js';
 import { managementOwner } from './presence.js';
 import { cookieValue, currentProfile, digest, equalSecret, field, limit, PortalError, query, readBody, reply,
-  setting, token, tokenPattern, write, type Profile } from './portal-store.js';
+  setting, studentNumber, token, tokenPattern, verifyPassword, write, type Profile } from './portal-store.js';
+import { notifyServiceAccess } from './service-access-notices.js';
 
 const table = 'portal_brand_hub_handoffs';
 const sessionFields = 'portal_session_hash';
+const profileFields = 'id,first_name,last_name,username,active,role,telegram_id';
+const brandSessionPrefix = 'brand:';
+const lifetime = 7200;
 const challengePattern = /^[a-f0-9]{64}$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const activeUntil = () => 'gt.'+new Date().toISOString();
@@ -40,35 +44,67 @@ async function hubIdentity(profile:Profile | null) {
   return allowed.length ? {name:profile.first_name+' '+profile.last_name,role:owner?'owner':'admin',sections:allowed} : null;
 }
 
-async function sessionIdentity(bound:BoundSession | undefined) {
+async function boundProfile(bound:BoundSession | undefined) {
   if (!bound) return null;
   const [session] = await query<{profile_id:string}[]>('portal_sessions',{
     token_hash:'eq.'+bound.portal_session_hash,expires_at:activeUntil(),select:'profile_id',limit:'1',
   });
   if (!session) return null;
   const [profile] = await query<Profile[]>('portal_profiles',{
-    id:'eq.'+session.profile_id,active:'eq.true',select:'id,first_name,last_name,active,role,telegram_id',limit:'1',
+    id:'eq.'+session.profile_id,active:'eq.true',select:profileFields,limit:'1',
   });
-  return hubIdentity(profile??null);
+  return profile??null;
+}
+
+async function passwordSession(body:Record<string,unknown>) {
+  const number=studentNumber(field(body,'studentNumber'));
+  const password=field(body,'password');
+  const address=field(body,'address');
+  const denied=()=>new PortalError(401,'شمارهٔ دانشجویی، رمز عبور یا دسترسی برند‌هاب معتبر نیست.');
+  if (!/^\d{6,20}$/.test(number) || !password || new TextEncoder().encode(password).length>72) throw denied();
+  const ip=/^[a-f0-9:.]{1,64}$/i.test(address)?address:'unknown';
+  await limit('brand-hub-login:ip:'+ip,18);
+  await limit('brand-hub-login:student:'+number,8);
+  const [profile]=await query<Profile[]>('portal_profiles',{
+    student_number:'eq.'+number,role:'eq.student',active:'eq.true',review_status:'eq.approved',select:profileFields,limit:'1',
+  });
+  if (!profile || !await hubIdentity(profile)) throw denied();
+  if (await verifyPassword(profile.username,password)!==profile.id) throw denied();
+
+  // This prefixed anchor is revoked by the usual account cleanup and can never be a portal cookie digest.
+  const portalHash=brandSessionPrefix+digest(token());
+  const brandSession=token();
+  const expiry=expires(lifetime);
+  await write('portal_sessions','DELETE',undefined,{token_hash:'like.brand:*',expires_at:'lte.'+new Date().toISOString()});
+  await write('portal_sessions','POST',{token_hash:portalHash,profile_id:profile.id,expires_at:expiry});
+  try {
+    await write(table,'POST',{code_hash:digest(token()),challenge:digest(token()),portal_session_hash:portalHash,
+      session_hash:digest(brandSession),expires_at:expiry});
+  } catch (failure) {
+    await write('portal_sessions','DELETE',undefined,{token_hash:'eq.'+portalHash}).catch(()=>{});
+    throw failure;
+  }
+  return reply({session:brandSession});
 }
 
 export async function brandHubRequest(request:Request, mode:string, siteOrigin:()=>string) {
   try {
     if (request.method!=='POST') throw new PortalError(405,'روش درخواست معتبر نیست.');
-    if (!origin() || setting('PORTAL_ENABLED')!=='true') throw new PortalError(503,'اتصال برند هاب فعال نیست.');
+    const hub=origin();
+    if (!hub || setting('PORTAL_ENABLED')!=='true') throw new PortalError(503,'اتصال برند‌هاب فعال نیست.');
     if (mode==='issue') {
       if (request.headers.get('origin')!==siteOrigin()) throw new PortalError(403,'مبدأ درخواست معتبر نیست.');
       const browserSession = cookieValue(request);
       const profile = await currentProfile(request);
       if (!profile || !browserSession) throw new PortalError(401,'ابتدا وارد حساب IEAUM شوید.');
-      if (!await hubIdentity(profile)) throw new PortalError(403,'برای برند هاب مجوز ندارید.');
+      if (!await hubIdentity(profile)) throw new PortalError(403,'برای برند‌هاب مجوز ندارید.');
       const challenge = field(await readBody(request,1024),'challenge');
       if (!challengePattern.test(challenge)) throw new PortalError(400,'درخواست ورود معتبر نیست.');
       await limit('brand-hub:' + profile.id,12);
       const code = token();
       await write(table,'DELETE',undefined,{expires_at:'lte.'+new Date().toISOString()});
       await write(table,'POST',{code_hash:digest(code),challenge,portal_session_hash:digest(browserSession),expires_at:expires(90)});
-      return reply({code});
+      return reply({code,destination:hub+'/#brand-code='+code});
     }
 
     const provided = request.headers.get('authorization') ?? '';
@@ -78,30 +114,39 @@ export async function brandHubRequest(request:Request, mode:string, siteOrigin:(
     }
     const body = await readBody(request,1024);
     const action = field(body,'action');
+    if (action==='password') return await passwordSession(body);
     const key = field(body,'token');
-    if (!tokenPattern.test(key)) throw new PortalError(400,'نشست برند هاب معتبر نیست.');
+    if (!tokenPattern.test(key)) throw new PortalError(400,'نشست برند‌هاب معتبر نیست.');
     if (action==='redeem') {
       const verifier = field(body,'verifier');
       if (!secretPattern.test(verifier)) throw new PortalError(401,'درخواست ورود معتبر نیست.');
       const newSession = token();
-      const [bound] = await write<BoundSession[]>(table,'PATCH',{session_hash:digest(newSession),expires_at:expires(7200)},{
+      const [bound] = await write<BoundSession[]>(table,'PATCH',{session_hash:digest(newSession),expires_at:expires(lifetime)},{
         code_hash:'eq.'+digest(key),challenge:'eq.'+digest(verifier),session_hash:'is.null',expires_at:activeUntil(),select:sessionFields,
       });
-      const identity = await sessionIdentity(bound);
+      const identity = await hubIdentity(await boundProfile(bound));
       if (!identity) throw new PortalError(401,'درخواست ورود منقضی یا لغو شده است.');
       return reply({session:newSession});
     }
     if (action==='logout') {
-      await write(table,'DELETE',undefined,{session_hash:'eq.'+digest(key)});
+      const [ended]=await write<BoundSession[]>(table,'DELETE',undefined,{session_hash:'eq.'+digest(key),select:sessionFields});
+      if (ended?.portal_session_hash.startsWith(brandSessionPrefix)) {
+        await write('portal_sessions','DELETE',undefined,{token_hash:'eq.'+ended.portal_session_hash});
+      }
       return reply({ok:true});
     }
-    if (action!=='session') throw new PortalError(400,'درخواست برند هاب معتبر نیست.');
+    if (action!=='session' && action!=='notice') throw new PortalError(400,'درخواست برند‌هاب معتبر نیست.');
     const [bound] = await query<BoundSession[]>(table,{session_hash:'eq.'+digest(key),expires_at:activeUntil(),select:sessionFields,limit:'1'});
-    const identity = await sessionIdentity(bound);
-    if (!identity) throw new PortalError(401,'دسترسی برند هاب پایان یافته است.');
+    const profile=await boundProfile(bound);
+    const identity = await hubIdentity(profile);
+    if (!profile || !identity) throw new PortalError(401,'دسترسی برند‌هاب پایان یافته است.');
+    if (action==='notice') {
+      await notifyServiceAccess(profile.id,profile.telegram_id,'brandhub');
+      return reply({ok:true});
+    }
     return reply(identity);
   } catch (error) {
     return error instanceof PortalError ? reply({error:error.message},error.status)
-      : reply({error:'ارتباط با برند هاب برقرار نشد.'},503);
+      : reply({error:'ارتباط با برند‌هاب برقرار نشد.'},503);
   }
 }

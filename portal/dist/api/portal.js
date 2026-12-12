@@ -100,7 +100,7 @@ var portal_default = {
       const ip = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || "unknown";
       if (action === "service:opened" || action === "service:time") {
         const target = field(body, "target");
-        if (!serviceTarget(target)) throw new PortalError(400, "\u0633\u0631\u0648\u06CC\u0633 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+        if (!serviceTarget(target) || target === "brandhub") throw new PortalError(400, "\u0633\u0631\u0648\u06CC\u0633 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
         const profile = await currentProfile(request);
         if (!profile) throw new PortalError(401, "\u0627\u0628\u062A\u062F\u0627 \u0648\u0627\u0631\u062F \u062D\u0633\u0627\u0628 IEAUM \u0634\u0648\u06CC\u062F.");
         if (action === "service:time") await recordServiceTime(profile.id, target, "web", body.baseline === true);
