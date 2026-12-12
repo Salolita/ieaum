@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { botPermissions, sitePermissions, hasSitePermission } from "../admin-permissions.js";
+import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePermission, hasSitePermission } from "../admin-permissions.js";
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write } from "./portal-store.js";
 import { managementOwner } from "./presence.js";
+import { brandCatalog, brandCmsEnabled } from "./brand-content.js";
 const table = "portal_admin_grants";
 const fields = "subject,channel,permissions,revision";
 const chatPattern = /^[1-9][0-9]{0,15}$/;
@@ -14,7 +15,7 @@ const legacyBot = (chat) => (process.env.TELEGRAM_ADMIN_IDS ?? "").split(",").so
 async function grantsForSite(profile) {
   if (!profile?.active) return [];
   const row = await getGrant("site", profile.id).catch(() => void 0);
-  return (row?.permissions ?? []).filter((id) => Object.hasOwn(sitePermissions, id));
+  return (row?.permissions ?? []).filter((id) => Object.hasOwn(sitePermissions, id) || brandCmsEnabled() && dynamicBrandPermission(id));
 }
 async function siteAllowed(profile, right, legacy = false) {
   return legacy || hasSitePermission(await grantsForSite(profile), right);
@@ -47,8 +48,9 @@ async function listAdminGrants(channel, page = 0) {
 }
 async function saveAdminGrant(channel, subject, permissions, revision) {
   if (channel === "bot" ? !chatPattern.test(subject) || subject === managementOwner().telegram || legacyBot(subject) : !uuidPattern.test(subject)) throw new PortalError(422, "\u0627\u06CC\u0646 \u0634\u0646\u0627\u0633\u0647 \u0628\u0631\u0627\u06CC \u062A\u0639\u0631\u06CC\u0641 \u0627\u062F\u0645\u06CC\u0646 \u0642\u0627\u0628\u0644 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u06CC\u0633\u062A.");
-  const catalog = channel === "site" ? sitePermissions : botPermissions;
-  if (!Array.isArray(permissions) || permissions.length > 64 || permissions.some((right) => typeof right !== "string" || !Object.hasOwn(catalog, right)) || revision !== null && (typeof revision !== "string" || !uuidPattern.test(revision))) {
+  const dynamic = channel === "site" && Array.isArray(permissions) && permissions.some((right) => typeof right === "string" && dynamicBrandPermission(right)) ? await brandCatalog() : {};
+  const catalog = channel === "site" ? { ...sitePermissions, ...dynamic } : botPermissions;
+  if (!Array.isArray(permissions) || permissions.length > 64 || permissions.some((right) => typeof right !== "string" || !Object.hasOwn(catalog, right) || right === brandManagePermission && !brandCmsEnabled()) || revision !== null && (typeof revision !== "string" || !uuidPattern.test(revision))) {
     throw new PortalError(422, "\u0641\u0647\u0631\u0633\u062A \u0645\u062C\u0648\u0632\u0647\u0627 \u06CC\u0627 \u0646\u0633\u062E\u0647\u0654 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   }
   const filter = { channel: "eq." + channel, subject: "eq." + subject, select: fields };
@@ -71,6 +73,7 @@ async function manageAdminGrants(profile, body) {
   await limit("delegation:" + profile.id, 80);
   const channel = field(body, "channel");
   const action = field(body, "action");
+  if (action === "admins:brand-catalog") return { sections: await brandCatalog(), enabled: brandCmsEnabled() };
   if (action === "admins:search") return { rows: await searchAdminStudents(field(body, "search")) };
   if (channel !== "site" && channel !== "bot") throw new PortalError(422, "\u0646\u0648\u0639 \u062F\u0633\u062A\u0631\u0633\u06CC \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F.");
   if (action === "admins:get") {

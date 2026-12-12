@@ -44,7 +44,7 @@ async function deliverServiceNotice(profileId, chat, target) {
   try {
     if (!await isEnabled(chat)) return;
     await limit(`service:opened:${profileId}:${target}`, 1);
-    await telegram("sendMessage", { chat_id: chat, text: `\u0648\u0627\u0631\u062F \u0633\u0631\u0648\u06CC\u0633 \xAB${serviceNames[target]}\xBB \u0634\u062F\u06CC\u062F.` });
+    await telegram("sendMessage", { chat_id: chat, text: target === "brandhub" ? "\u0648\u0627\u0631\u062F \xAB\u0628\u0631\u0646\u062F\u0647\u0627\u0628\xBB \u0634\u062F\u06CC\u062F." : `\u0648\u0627\u0631\u062F \u0633\u0631\u0648\u06CC\u0633 \xAB${serviceNames[target]}\xBB \u0634\u062F\u06CC\u062F.` });
   } catch {
   }
 }

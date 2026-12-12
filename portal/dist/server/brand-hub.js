@@ -1,4 +1,4 @@
-import { brandHubPermissions, brandHubSections } from "../admin-permissions.js";
+import { brandHubPermissions, brandHubSections, brandManagePermission, dynamicBrandPermission } from "../admin-permissions.js";
 import { grantsForSite } from "./admin-grants.js";
 import { managementOwner } from "./presence.js";
 import {
@@ -20,6 +20,7 @@ import {
   write
 } from "./portal-store.js";
 import { notifyServiceAccess } from "./service-access-notices.js";
+import { brandCatalog, brandCmsAction, brandCmsEnabled } from "./brand-content.js";
 const table = "portal_brand_hub_handoffs";
 const sessionFields = "portal_session_hash";
 const profileFields = "id,first_name,last_name,username,active,role,telegram_id";
@@ -39,20 +40,29 @@ function origin() {
   } catch {
   }
 }
-function sections(profile, owner, grants) {
-  if (!profile.active) return [];
-  if (owner) return brandHubSections(Object.keys(brandHubPermissions));
-  return profile.role === "student" ? brandHubSections(grants) : [];
+async function access(profile, owner, grants) {
+  const available = brandCmsEnabled();
+  const manage = available && (owner || profile.role === "student" && grants.includes(brandManagePermission));
+  const dynamic = available && (owner || manage || grants.some(dynamicBrandPermission)) ? Object.keys(await brandCatalog().catch(() => ({}))) : [];
+  const allowed = owner || manage ? [...brandHubSections(Object.keys(brandHubPermissions)), ...dynamic.map((id) => id.slice(6))] : profile.role === "student" ? [...brandHubSections(grants), ...dynamic.filter((id) => grants.includes(id)).map((id) => id.slice(6))] : [];
+  return { allowed, manage, available };
 }
-function brandHubStart(profile, owner, grants) {
+async function brandHubStart(profile, owner, grants) {
   const hub = origin();
-  return hub && sections(profile, owner, grants).length ? hub + "/sso/start" : void 0;
+  if (!hub || !profile.active) return;
+  const { allowed } = await access(profile, owner, grants);
+  return allowed.length ? hub + "/sso/start" : void 0;
 }
 async function hubIdentity(profile) {
   if (!profile?.active) return null;
   const owner = profile.telegram_id === managementOwner().telegram;
-  const allowed = sections(profile, owner, owner ? [] : await grantsForSite(profile));
-  return allowed.length ? { name: profile.first_name + " " + profile.last_name, role: owner ? "owner" : "admin", sections: allowed } : null;
+  const { allowed, manage, available } = await access(profile, owner, owner ? [] : await grantsForSite(profile));
+  return allowed.length ? {
+    name: profile.first_name + " " + profile.last_name,
+    role: owner ? "owner" : "admin",
+    sections: allowed,
+    ...available ? { cmsAvailable: true, cmsManage: manage } : {}
+  } : null;
 }
 async function boundProfile(bound) {
   if (!bound) return null;
@@ -133,7 +143,8 @@ async function brandHubRequest(request, mode, siteOrigin) {
     if (mode !== "server" || !provided.startsWith("Bearer ") || !equalSecret(provided.slice(7), setting("BRAND_HUB_SHARED_SECRET"))) {
       throw new PortalError(403, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0633\u0631\u0648\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     }
-    const body = await readBody(request, 1024);
+    const cmsRequest = new URL(request.url).searchParams.get("cms") === "1" && brandCmsEnabled();
+    const body = await readBody(request, cmsRequest ? 281e4 : 1024);
     const action = field(body, "action");
     if (action === "password") return await passwordSession(body);
     const key = field(body, "token");
@@ -160,11 +171,13 @@ async function brandHubRequest(request, mode, siteOrigin) {
       }
       return reply({ ok: true });
     }
-    if (action !== "session" && action !== "notice") throw new PortalError(400, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u0646\u062F\u200C\u0647\u0627\u0628 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+    const contentAction = cmsRequest && action.startsWith("cms:");
+    if (!contentAction && action !== "session" && action !== "notice") throw new PortalError(400, "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u0646\u062F\u200C\u0647\u0627\u0628 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     const [bound] = await query(table, { session_hash: "eq." + digest(key), expires_at: activeUntil(), select: sessionFields, limit: "1" });
     const profile = await boundProfile(bound);
     const identity = await hubIdentity(profile);
     if (!profile || !identity) throw new PortalError(401, "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0631\u0646\u062F\u200C\u0647\u0627\u0628 \u067E\u0627\u06CC\u0627\u0646 \u06CC\u0627\u0641\u062A\u0647 \u0627\u0633\u062A.");
+    if (contentAction) return reply(await brandCmsAction(action, body, profile, identity.cmsManage === true));
     if (action === "notice") {
       await notifyServiceAccess(profile.id, profile.telegram_id, "brandhub");
       return reply({ ok: true });

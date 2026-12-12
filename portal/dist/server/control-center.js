@@ -124,7 +124,7 @@ async function controlCenter(request) {
     }
     let response;
     if (request.method === "GET") {
-      const brandHub = brandHubStart(profile, owner, grants);
+      const brandHub = await brandHubStart(profile, owner, grants);
       response = reply(owner ? { authorized: true, brandHub } : { authorized: true, owner: false, permissions: grants, brandHub });
     } else {
       const larger = new URL(request.url).searchParams.get("quizBody");
@@ -147,7 +147,7 @@ async function perform(profile, body, owner, grants) {
   const ownerTelegram = managementOwner().telegram;
   const includeNumbers = owner || profile.role === "teacher";
   const action = field(body, "action");
-  if (["admins:list", "admins:search", "admins:get", "admins:save"].includes(action)) {
+  if (["admins:list", "admins:search", "admins:get", "admins:save", "admins:brand-catalog"].includes(action)) {
     if (!owner) throw new PortalError(403, "\u062A\u0639\u0631\u06CC\u0641 \u0627\u062F\u0645\u06CC\u0646 \u0641\u0642\u0637 \u062F\u0631 \u0627\u062E\u062A\u06CC\u0627\u0631 \u0645\u0627\u0644\u06A9 IEAUM \u0627\u0633\u062A.");
     return reply(await manageAdminGrants(profile, body));
   }

@@ -1,3 +1,5 @@
+export declare const brandManagePermission: 'brand.content';
+export declare const dynamicBrandPermission: (id: string) => id is `brand.custom-${string}`;
 export declare const brandHubPermissions: {
     readonly 'brand.essence': 'هستهٔ هویت';
     readonly 'brand.ecosystem': 'معماری اکوسیستم';
@@ -18,6 +20,7 @@ export declare const sitePermissions: {
     readonly 'brand.documents': 'آرشیو اسناد';
     readonly 'brand.gallery': 'گالری آیوم';
     readonly 'brand.palette': 'پالت رنگ';
+    readonly "brand.content": 'مدیریت همهٔ محتوای برندهاب';
     readonly overview: 'نمای کلی و آخرین فعالیت‌ها';
     readonly services: 'فهرست سرویس‌ها';
     readonly usage: 'نرخ استفادهٔ سرویس‌ها';
@@ -55,7 +58,7 @@ export declare const sitePermissions: {
     readonly 'jetons.add': 'افزایش ژتون';
     readonly 'jetons.remove': 'کاهش ژتون';
 };
-export type SitePermission = keyof typeof sitePermissions;
+export type SitePermission = keyof typeof sitePermissions | `brand.custom-${string}`;
 export declare const botPermissions: {
     readonly broadcast: 'ارسال اطلاع‌رسانی';
     readonly delivery: 'وضعیت اطلاع‌رسانی';

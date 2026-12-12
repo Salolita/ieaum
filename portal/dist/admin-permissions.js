@@ -1,3 +1,5 @@
+const brandManagePermission = "brand.content";
+const dynamicBrandPermission = (id) => /^brand\.custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 const brandHubPermissions = {
   "brand.essence": "\u0647\u0633\u062A\u0647\u0654 \u0647\u0648\u06CC\u062A",
   "brand.ecosystem": "\u0645\u0639\u0645\u0627\u0631\u06CC \u0627\u06A9\u0648\u0633\u06CC\u0633\u062A\u0645",
@@ -11,6 +13,7 @@ const brandHubPermissions = {
 const brandHubSections = (grants) => Object.keys(brandHubPermissions).filter((right) => grants.includes(right)).map((right) => right.slice("brand.".length));
 const sitePermissions = {
   ...brandHubPermissions,
+  [brandManagePermission]: "\u0645\u062F\u06CC\u0631\u06CC\u062A \u0647\u0645\u0647\u0654 \u0645\u062D\u062A\u0648\u0627\u06CC \u0628\u0631\u0646\u062F\u0647\u0627\u0628",
   overview: "\u0646\u0645\u0627\u06CC \u06A9\u0644\u06CC \u0648 \u0622\u062E\u0631\u06CC\u0646 \u0641\u0639\u0627\u0644\u06CC\u062A\u200C\u0647\u0627",
   services: "\u0641\u0647\u0631\u0633\u062A \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627",
   usage: "\u0646\u0631\u062E \u0627\u0633\u062A\u0641\u0627\u062F\u0647\u0654 \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627",
@@ -73,7 +76,9 @@ export {
   botPermissions,
   brandHubPermissions,
   brandHubSections,
+  brandManagePermission,
   canOpenDashboard,
+  dynamicBrandPermission,
   hasSitePermission,
   sitePermissions
 };

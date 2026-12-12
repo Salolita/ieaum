@@ -1,9 +1,11 @@
-import { brandHubPermissions, brandHubSections } from '../admin-permissions.js';
+import { brandHubPermissions, brandHubSections, brandManagePermission, dynamicBrandPermission } from '../admin-permissions.js';
 import { grantsForSite } from './admin-grants.js';
 import { managementOwner } from './presence.js';
 import { cookieValue, currentProfile, digest, equalSecret, field, limit, PortalError, query, readBody, reply,
   setting, studentNumber, token, tokenPattern, verifyPassword, write, type Profile } from './portal-store.js';
 import { notifyServiceAccess } from './service-access-notices.js';
+
+import { brandCatalog, brandCmsAction, brandCmsEnabled } from './brand-content.js';
 
 const table = 'portal_brand_hub_handoffs';
 const sessionFields = 'portal_session_hash';
@@ -26,22 +28,31 @@ function origin() {
   } catch { /* Leave existing IEAUM routes available when the optional connection is misconfigured. */ }
 }
 
-function sections(profile:Profile, owner:boolean, grants:readonly string[]) {
-  if (!profile.active) return [];
-  if (owner) return brandHubSections(Object.keys(brandHubPermissions));
-  return profile.role==='student' ? brandHubSections(grants) : [];
+async function access(profile:Profile, owner:boolean, grants:readonly string[]) {
+  const available = brandCmsEnabled();
+  const manage = available && (owner || profile.role === 'student' && grants.includes(brandManagePermission));
+  const dynamic = available && (owner || manage || grants.some(dynamicBrandPermission))
+    ? Object.keys(await brandCatalog().catch(() => ({}))) : [];
+  const allowed = owner || manage
+    ? [...brandHubSections(Object.keys(brandHubPermissions)),...dynamic.map(id=>id.slice(6))]
+    : profile.role === 'student'
+      ? [...brandHubSections(grants),...dynamic.filter(id=>grants.includes(id)).map(id=>id.slice(6))] : [];
+  return { allowed, manage, available };
 }
 
-export function brandHubStart(profile:Profile, owner:boolean, grants:readonly string[]) {
+export async function brandHubStart(profile:Profile, owner:boolean, grants:readonly string[]) {
   const hub = origin();
-  return hub && sections(profile,owner,grants).length ? hub+'/sso/start' : undefined;
+  if (!hub || !profile.active) return;
+  const {allowed} = await access(profile,owner,grants);
+  return allowed.length ? hub+'/sso/start' : undefined;
 }
 
 async function hubIdentity(profile:Profile | null) {
   if (!profile?.active) return null;
   const owner = profile.telegram_id === managementOwner().telegram;
-  const allowed = sections(profile,owner,owner ? [] : await grantsForSite(profile));
-  return allowed.length ? {name:profile.first_name+' '+profile.last_name,role:owner?'owner':'admin',sections:allowed} : null;
+  const {allowed,manage,available} = await access(profile,owner,owner ? [] : await grantsForSite(profile));
+  return allowed.length ? {name:profile.first_name+' '+profile.last_name,role:owner?'owner':'admin',sections:allowed,
+    ...(available ? {cmsAvailable:true,cmsManage:manage} : {})} : null;
 }
 
 async function boundProfile(bound:BoundSession | undefined) {
@@ -112,7 +123,8 @@ export async function brandHubRequest(request:Request, mode:string, siteOrigin:(
         !equalSecret(provided.slice(7),setting('BRAND_HUB_SHARED_SECRET'))) {
       throw new PortalError(403,'دسترسی سرور معتبر نیست.');
     }
-    const body = await readBody(request,1024);
+    const cmsRequest = new URL(request.url).searchParams.get('cms') === '1' && brandCmsEnabled();
+    const body = await readBody(request,cmsRequest ? 2_810_000 : 1024);
     const action = field(body,'action');
     if (action==='password') return await passwordSession(body);
     const key = field(body,'token');
@@ -135,11 +147,13 @@ export async function brandHubRequest(request:Request, mode:string, siteOrigin:(
       }
       return reply({ok:true});
     }
-    if (action!=='session' && action!=='notice') throw new PortalError(400,'درخواست برند‌هاب معتبر نیست.');
+    const contentAction = cmsRequest && action.startsWith('cms:');
+    if (!contentAction && action!=='session' && action!=='notice') throw new PortalError(400,'درخواست برند‌هاب معتبر نیست.');
     const [bound] = await query<BoundSession[]>(table,{session_hash:'eq.'+digest(key),expires_at:activeUntil(),select:sessionFields,limit:'1'});
     const profile=await boundProfile(bound);
     const identity = await hubIdentity(profile);
     if (!profile || !identity) throw new PortalError(401,'دسترسی برند‌هاب پایان یافته است.');
+    if (contentAction) return reply(await brandCmsAction(action,body,profile,identity.cmsManage===true));
     if (action==='notice') {
       await notifyServiceAccess(profile.id,profile.telegram_id,'brandhub');
       return reply({ok:true});

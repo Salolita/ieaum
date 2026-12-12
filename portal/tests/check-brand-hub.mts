@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import eraeSession from '../api/erae-session.ts';
@@ -19,22 +19,23 @@ const site = 'https://ieaum.test';
 const db = new PGlite();
 const query = async (sql:string,params:unknown[]=[]) => (await db.query(sql,params)).rows;
 Object.assign(process.env,{PORTAL_ENABLED:'true',CONTROL_CENTER_ORIGIN:site,BRAND_HUB_ENABLED:'true',BRAND_HUB_SHARED_SECRET:secret,
-  BRAND_HUB_ORIGIN:'https://brand.ieaum.test',VERCEL_ENV:'preview',CONTROL_CENTER_PREVIEW_OWNER:'100:fixtureowner',
+  BRAND_HUB_ORIGIN:'https://brand.ieaum.test',BRAND_HUB_CMS_ENABLED:'false',VERCEL_ENV:'preview',CONTROL_CENTER_PREVIEW_OWNER:'100:fixtureowner',
   CONTROL_CENTER_PREVIEW_DATABASE:'https://test.example',SUPABASE_URL:'https://test.example',SUPABASE_SECRET_KEY:'fixture',
   SUPABASE_PUBLIC_KEY:'fixture-public',TELEGRAM_BOT_TOKEN:'fixture-token'});
 let noticesEnabled=true;
 const messages:unknown[]=[];
 
 try {
-  await db.exec(`create role anon; create role authenticated; create role service_role;
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create table public.portal_sessions (token_hash text primary key, profile_id uuid not null, expires_at timestamptz not null);
     create table public.portal_profiles (id uuid primary key, role text, first_name text, last_name text, telegram_id text, active boolean,username text,student_number text);
-    create table public.portal_admin_grants (channel text, subject text, permissions text[]);`);
+    create table public.portal_admin_grants (channel text, subject text, permissions text[], revision uuid default gen_random_uuid(), profile_id uuid, unique(channel,subject));`);
   await db.exec(await readFile(new URL('../supabase/migrations/202612120003_brand_hub_handoff.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/202612120004_brand_hub_content.sql',import.meta.url),'utf8'));
   await query("insert into public.portal_profiles values($1,'student','مدیر','آزمایشی','100',true,'fixtureowner','404000001'),($2,'student','ادمین','آزمایشی','101',true,'fixtureadmin','404000002'),($3,'student','کاربر','عادی',null,true,'fixtureuser','404000003')",[ownerId,adminId,publicId]);
   await query("insert into public.portal_sessions values($1,$2,now()+interval '1 day'),($3,$4,now()+interval '1 day'),($5,$6,now()+interval '1 day')",[
     digest(ownerCookie),ownerId,digest(adminCookie),adminId,digest(publicCookie),publicId]);
-  await query("insert into public.portal_admin_grants values('site',$1,array['brand.gallery'])", [adminId]);
+  await query("insert into public.portal_admin_grants(channel,subject,permissions) values('site',$1,array['brand.gallery'])", [adminId]);
 
   globalThis.fetch = async (input,init) => {
     const url = new URL(String(input));
@@ -56,7 +57,21 @@ try {
     if (endpoint==='portal_profiles') return Response.json(condition('student_number')
       ? await query('select * from public.portal_profiles where student_number=$1 and active',[condition('student_number')])
       : await query('select * from public.portal_profiles where id=$1',[condition('id')]));
-    if (endpoint==='portal_admin_grants') return Response.json(await query('select * from public.portal_admin_grants where channel=$1 and subject=$2',[condition('channel'),condition('subject')]));
+    if (endpoint==='portal_admin_grants') {
+      if (method==='POST') return Response.json(await query('insert into public.portal_admin_grants(channel,subject,permissions,revision,profile_id) values($1,$2,$3,$4,$5) returning *',
+        [body.channel,body.subject,body.permissions,body.revision,body.profile_id]));
+      return Response.json(await query('select * from public.portal_admin_grants where channel=$1 and subject=$2',[condition('channel'),condition('subject')]));
+    }
+    if (endpoint==='portal_brand_hub_content') {
+      if (method==='PATCH') return Response.json(await query('update public.portal_brand_hub_content set revision=$1,content=$2,catalog=$3,retired=$4 where revision=$5 returning revision',
+        [body.revision,body.content,body.catalog,body.retired,condition('revision')]));
+      return Response.json(await query('select * from public.portal_brand_hub_content where $1::uuid is null or revision=$1',[condition('revision')??null]));
+    }
+    if (endpoint==='portal_brand_hub_assets') {
+      if (method==='POST') return Response.json(await query('insert into public.portal_brand_hub_assets(filename,type,bytes) values ($1,$2,$3) returning id,type',
+        [body.filename,body.type,body.bytes]));
+      return Response.json(await query('select * from public.portal_brand_hub_assets where id=$1',[condition('id')]));
+    }
     if (endpoint==='portal_sessions') {
       if (method==='POST') return Response.json(await query('insert into public.portal_sessions values($1,$2,$3) returning token_hash',[body.token_hash,body.profile_id,body.expires_at]));
       if(method==='DELETE') return Response.json(condition('token_hash')==='e.brand:*'
@@ -103,7 +118,7 @@ try {
   assert.equal((await query("select token_hash from public.portal_sessions where profile_id=$1 and token_hash like 'brand:%'",[adminId])).length,1);
   assert.equal((await issue(directSession)).status,401);
   await bridge('notice',directSession);
-  assert.deepEqual(messages,[{chat_id:'101',text:'وارد سرویس «برند‌هاب» شدید.'}]);
+  assert.deepEqual(messages,[{chat_id:'101',text:'وارد «برندهاب» شدید.'}]);
   noticesEnabled=false;
   await bridge('notice',directSession);
   assert.equal(messages.length,1);
@@ -117,8 +132,49 @@ try {
   const issuedOwner=await issue(ownerCookie);
   const owner=await (await bridge('redeem',(await issuedOwner.json()).code,{verifier})).json();
   assert.equal((await (await bridge('session',owner.session)).json()).sections.length,8);
+  process.env.BRAND_HUB_CMS_ENABLED = 'true';
+  const cms = (action:string,key:string,details={}) => send('server&cms=1',{action:'cms:'+action,token:key,...details},{authorization:'Bearer '+secret});
+  const adminAction = (cookie:string,body:object) => eraeSession.fetch(new Request(site+'/api/account?controlCenter=1',{
+    method:'POST',headers:{...browser(cookie),'Content-Type':'application/json'},body:JSON.stringify(body),
+  }));
+  const customId = 'custom-'+randomUUID();
+  const customRight = 'brand.'+customId;
+  const snapshot = {groups:[{id:customId,title:'رسانهٔ آزمایشی'}]};
+  const initial = await (await cms('read',owner.session)).json();
+  assert.equal(initial.content,null);
+  assert.equal((await cms('read',randomBytes(24).toString('base64url'))).status,401);
+  assert.equal((await cms('upload',owner.session,{filename:'wrong.jpg',bytes:'YQ=='})).status,422);
+  const bytes = Buffer.from('%PDF-1.0\\nCMS attachment').toString('base64');
+  const {id} = await (await cms('upload',owner.session,{filename:'نمونه.pdf',bytes})).json();
+  assert.equal((await (await cms('asset',owner.session,{id})).json()).bytes,bytes);
+  const updated = await cms('save',owner.session,{revision:initial.revision,content:snapshot});
+  assert.equal(updated.status,200);
+  assert.equal((await cms('save',owner.session,{revision:initial.revision,content:snapshot})).status,409);
+  assert.equal((await adminAction(adminCookie,{action:'admins:brand-catalog',channel:'site'})).status,403);
+  const catalog = await adminAction(ownerCookie,{action:'admins:brand-catalog',channel:'site'});
+  assert.deepEqual(await catalog.json(),{enabled:true,sections:{[customRight]:'رسانهٔ آزمایشی'}});
+  const saved = await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,permissions:[customRight]});
+  assert.equal(saved.status,200);
+  assert.equal((await (await bridge('session',session)).json()).cmsManage,false);
+  assert.deepEqual((await (await bridge('session',session)).json()).sections,[customId]);
+  assert.equal((await cms('save',session,{revision:(await updated.json()).revision,content:snapshot})).status,403);
+  assert.equal((await cms('upload',session,{filename:'نمونه.pdf',bytes})).status,403);
+  await query("update public.portal_admin_grants set permissions=array['brand.content'] where subject=$1",[adminId]);
+  assert.equal((await (await bridge('session',session)).json()).cmsManage,true);
+  const revision = (await (await cms('read',session)).json()).revision;
+  const removed = await cms('save',session,{revision,content:{groups:[]}});
+  assert.equal(removed.status,200);
+  assert.equal((await cms('save',owner.session,{revision:(await removed.json()).revision,content:snapshot})).status,422);
+  await query("update public.portal_admin_grants set permissions=array[$1::text] where subject=$2",[customRight,adminId]);
+  assert.equal((await bridge('session',session)).status,401);
+  for (const role of ['anon','authenticated']) for (const table of ['portal_brand_hub_content','portal_brand_hub_assets']) {
+    assert.equal((await query("select has_table_privilege($1,$2,'select, insert, update, delete') as exposed",[role,'public.'+table]))[0].exposed,false);
+  }
+  await db.exec('set role service_role');
+  assert.equal((await query('select count(*)::int as rows from public.portal_brand_hub_content'))[0].rows,1);
+  await db.exec('reset role');
   await query('delete from public.portal_sessions where token_hash=$1',[digest(ownerCookie)]);
   assert.equal((await bridge('session',owner.session)).status,401);
   assert.equal((await query("select has_table_privilege('authenticated','public.portal_brand_hub_handoffs','select') as exposed"))[0].exposed,false);
-  console.log('Verified Brand Hub owner and delegated rights, same-origin issuance, bound single use, revocation, and portal logout.');
+  console.log('Verified Brand Hub owner and delegated rights, same-origin issuance, bound single use, CMS persistence, permissions, concurrent updates, and portal logout.');
 } finally { await db.close(); }

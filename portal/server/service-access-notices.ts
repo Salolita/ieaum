@@ -40,7 +40,7 @@ async function deliverServiceNotice(profileId: string, chat: string | null | und
   try {
     if (!await isEnabled(chat)) return;
     await limit(`service:opened:${profileId}:${target}`,1);
-    await telegram('sendMessage',{chat_id:chat,text:`وارد سرویس «${serviceNames[target]}» شدید.`});
+    await telegram('sendMessage',{chat_id:chat,text:target==='brandhub'?'وارد «برندهاب» شدید.':`وارد سرویس «${serviceNames[target]}» شدید.`});
   } catch {
     // Delivery errors must never block an authenticated service entry.
   }

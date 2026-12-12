@@ -80,7 +80,7 @@ export async function controlCenter(request: Request): Promise<Response> {
     }
     let response: Response;
     if (request.method === 'GET') {
-      const brandHub = brandHubStart(profile,owner,grants);
+      const brandHub = await brandHubStart(profile,owner,grants);
       response = reply(owner ? { authorized:true, brandHub } : { authorized:true, owner:false, permissions:grants, brandHub });
     } else {
       const larger = new URL(request.url).searchParams.get('quizBody');
@@ -107,7 +107,7 @@ async function perform(profile: Profile, body: Record<string, unknown>, owner: b
   const ownerTelegram = managementOwner().telegram;
   const includeNumbers = owner || profile.role === 'teacher';
   const action = field(body,'action');
-  if (['admins:list','admins:search','admins:get','admins:save'].includes(action)) {
+  if (['admins:list','admins:search','admins:get','admins:save','admins:brand-catalog'].includes(action)) {
     if (!owner) throw new PortalError(403,'تعریف ادمین فقط در اختیار مالک IEAUM است.');
     return reply(await manageAdminGrants(profile,body));
   }

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { botPermissions, sitePermissions, hasSitePermission, type AdminChannel, type AdminGrant, type BotPermission, type SitePermission } from '../admin-permissions.js';
+import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePermission, hasSitePermission, type AdminChannel, type AdminGrant, type BotPermission, type SitePermission } from '../admin-permissions.js';
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write, type Profile } from './portal-store.js';
 import { managementOwner } from './presence.js';
+
+import { brandCatalog, brandCmsEnabled } from './brand-content.js';
 
 const table = 'portal_admin_grants';
 const fields = 'subject,channel,permissions,revision';
@@ -17,7 +19,7 @@ const legacyBot = (chat:string) => (process.env.TELEGRAM_ADMIN_IDS ?? '').split(
 export async function grantsForSite(profile: Profile | null): Promise<SitePermission[]> {
   if (!profile?.active) return [];
   const row = await getGrant('site',profile.id).catch(() => undefined);
-  return (row?.permissions ?? []).filter((id):id is SitePermission=>Object.hasOwn(sitePermissions,id));
+  return (row?.permissions ?? []).filter((id):id is SitePermission=>Object.hasOwn(sitePermissions,id) || brandCmsEnabled() && dynamicBrandPermission(id));
 }
 export async function siteAllowed(profile: Profile | null, right: SitePermission, legacy = false) {
   return legacy || hasSitePermission(await grantsForSite(profile),right);
@@ -54,9 +56,11 @@ export async function listAdminGrants(channel: AdminChannel, page = 0) {
 export async function saveAdminGrant(channel: AdminChannel, subject: string, permissions: unknown, revision: unknown) {
   if (channel==='bot' ? !chatPattern.test(subject) || subject===managementOwner().telegram || legacyBot(subject)
       : !uuidPattern.test(subject)) throw new PortalError(422,'این شناسه برای تعریف ادمین قابل استفاده نیست.');
-  const catalog = channel==='site' ? sitePermissions : botPermissions;
+  const dynamic = channel==='site' && Array.isArray(permissions) && permissions.some(right=>typeof right==='string' && dynamicBrandPermission(right))
+    ? await brandCatalog() : {};
+  const catalog = channel==='site' ? {...sitePermissions,...dynamic} : botPermissions;
   if (!Array.isArray(permissions) || permissions.length>64 ||
-      permissions.some(right=>typeof right!=='string'||!Object.hasOwn(catalog,right)) ||
+      permissions.some(right=>typeof right!=='string'||!Object.hasOwn(catalog,right)||right===brandManagePermission&&!brandCmsEnabled()) ||
       (revision!==null && (typeof revision!=='string'||!uuidPattern.test(revision)))) {
     throw new PortalError(422,'فهرست مجوزها یا نسخهٔ دسترسی معتبر نیست.');
   }
@@ -83,6 +87,7 @@ export async function manageAdminGrants(profile:Profile, body:Record<string,unkn
   await limit('delegation:'+profile.id,80);
   const channel=field(body,'channel');
   const action=field(body,'action');
+  if (action==='admins:brand-catalog') return {sections:await brandCatalog(),enabled:brandCmsEnabled()};
   if (action==='admins:search') return {rows:await searchAdminStudents(field(body,'search'))};
   if (channel!=='site'&&channel!=='bot') throw new PortalError(422,'نوع دسترسی را انتخاب کنید.');
   if (action==='admins:get') {

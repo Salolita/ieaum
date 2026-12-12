@@ -20,6 +20,15 @@ export declare function manageAdminGrants(profile: Profile, body: Record<string,
     rows: AdminGrant[];
     more: boolean;
 } | {
+    sections: {
+        [x: string]: string;
+    };
+    enabled: boolean;
+    rows?: undefined;
+    grant?: undefined;
+} | {
+    sections?: undefined;
+    enabled?: undefined;
     rows: {
         id: string;
         name: string;
@@ -28,6 +37,8 @@ export declare function manageAdminGrants(profile: Profile, body: Record<string,
     }[];
     grant?: undefined;
 } | {
+    sections?: undefined;
+    enabled?: undefined;
     rows?: undefined;
     grant: AdminGrant | null;
 }>;
