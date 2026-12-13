@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { BrandRights, type BrandCatalog } from './BrandRights';
-import { botPermissions, dynamicBrandPermission, sitePermissions, type AdminChannel, type AdminGrant } from '../../portal/admin-permissions';
+import { botPermissions, currentBrandGrant, brandManagePermission, sitePermissions, type AdminChannel, type AdminGrant } from '../../portal/admin-permissions';
 import { navigation } from './registry';
 import { api, errorMessage } from './api';
 import { LoadState, useData } from './widgets';
 
 type Student = {id:string;name:string;username:string;studentNumber:string};
-type Draft = {subject:string; name?:string; revision:string|null; permissions:string[]};
+type Draft = {subject:string; name?:string; revision:string|null; permissions:string[]; branches?:string[]};
 
 const labels = {site:'ادمین‌های سایت',bot:'ادمین‌های ربات'} as const;
 
@@ -37,13 +37,16 @@ function GrantList({channel}:{channel:AdminChannel}) {
     ['مدیریت ژتون‌ها',catalog.filter(([id])=>id.startsWith('jetons.'))],
   ] as const : [['عملیات ربات',catalog]] as const;
   const select=(value:Draft)=>{setDraft(value);setError('');setNotice('');};
+  const tree = channel==='site' && brandCatalog.value?.parents ? brandCatalog.value : undefined;
+  const rights = (draft?.permissions??[]).map(id=>tree ? currentBrandGrant(id,tree)||id : id);
+  const incomplete = !rights.includes(brandManagePermission) && draft?.branches?.some(path=>
+    !rights.some(id=>id===path || id.startsWith(path+'>')));
   async function save(permissions:string[]) {
     if (!draft || busy) return;
     if (!permissions.length && !confirm('همهٔ مجوزهای این ادمین لغو شوند؟')) return;
     setBusy(true);setError('');setNotice('');
     try {
-      const valid=channel==='site' && brandCatalog.value?.enabled
-        ? permissions.filter(right=>!dynamicBrandPermission(right)||Object.hasOwn(brandCatalog.value!.sections,right)) : permissions;
+      const valid=tree?.enabled ? permissions.map(right=>currentBrandGrant(right,tree)).filter(Boolean) : permissions;
       if (valid.length>64) throw new Error('حداکثر ۶۴ مجوز قابل ذخیره است. تعداد انتخاب‌ها را کاهش دهید.');
       if (permissions.length && !valid.length) throw new Error('موارد انتخاب‌شده حذف شده‌اند. مجوزها را دوباره بررسی کنید.');
       if (valid.length !== permissions.length && !confirm('برخی از موارد قبلی دیگر در فهرست منتشرشده نیستند. مجوزهای باقی‌مانده ذخیره شوند؟')) return;
@@ -97,11 +100,18 @@ function GrantList({channel}:{channel:AdminChannel}) {
           onChange={event=>setDraft({...draft,permissions:event.target.checked?[...draft.permissions,id]:draft.permissions.filter(right=>right!==id)})}/>{label}</label>)}
       </fieldset>)}
       {channel==='site' && <>
-        <button type="button" className="cc-button" disabled={busy} onClick={brandCatalog.retry}>به‌روزرسانی فهرست مجوزهای برند‌هاب</button>
-        {brandCatalog.value ? <BrandRights key={draft.subject} catalog={brandCatalog.value} permissions={draft.permissions}
-          change={permissions=>setDraft({...draft,permissions})} busy={busy}/> : <LoadState error={brandCatalog.error} retry={brandCatalog.retry}/>}
+        <button type="button" className="cc-button" disabled={busy} onClick={()=>{
+          // Only selections survive a catalog refresh. Empty branches may no longer exist.
+          setDraft({...draft,permissions:rights,branches:[]});
+          brandCatalog.retry();
+        }}>به‌روزرسانی فهرست مجوزهای برند‌هاب</button>
+        {tree ? <BrandRights key={draft.subject} catalog={tree} permissions={rights} branches={draft.branches??[]}
+          change={(permissions,branches)=>setDraft({...draft,permissions,branches})} busy={busy}/> :
+          brandCatalog.value ? <p role="alert">فهرست بخش‌ها ناقص است. آن را به‌روزرسانی کنید.</p> :
+          <LoadState error={brandCatalog.error} retry={brandCatalog.retry}/>}
+        {incomplete && <p role="status">برای هر بخش فعال، دست‌کم یک مورد یا دسترسی کامل را انتخاب کنید.</p>}
       </>}
-      <div className="cc-actions"><button type="button" className="cc-button cc-primary" disabled={busy||!draft.permissions.length||(channel==='site'&&!brandCatalog.value)} onClick={()=>void save(draft.permissions)}>ذخیرهٔ مجوزها</button>
+      <div className="cc-actions"><button type="button" className="cc-button cc-primary" disabled={busy||!draft.permissions.length||incomplete||(channel==='site'&&!tree)} onClick={()=>void save(draft.permissions)}>ذخیرهٔ مجوزها</button>
         {draft.revision&&<button type="button" className="cc-button" disabled={busy} onClick={()=>void save([])}>لغو دسترسی</button>}
         <button type="button" className="cc-button" disabled={busy} onClick={()=>setDraft(undefined)}>انصراف</button></div>
     </div>}
