@@ -2,7 +2,7 @@ import { query, supabase, write } from './portal-store.js';
 
 const table = 'portal_bot_cancelled_prompts';
 const privateChat = /^[1-9][0-9]{0,15}$/;
-const workflow = /^(?:acct:(?!status$|reset$)|accounts:|andaz:(?!start$)|erae:|jeton:|rights:|membership:(?!check$)|birthday:|week:|notes:link$|tal:(?!list(?::|$)))/;
+const workflow = /^(?:acct:(?!status$|reset$)|accounts:|andaz:(?!start$)|erae:|jeton:|rights:|membership:(?!check$)|birthday:|week:|notes:(?:link|message|title)$|tal:(?!list(?::|$)))/;
 export const botCancelButton = { text: 'لغو و بازگشت به منوی اصلی', callback_data: 'bot:cancel' };
 export const isBotWorkflow = (data: unknown): data is string => typeof data === 'string' && workflow.test(data);
 export const isNativeCancel = (data: string) => /^(?:announce-(?:cancel|stop):|acct:(?:no|close):)/.test(data);

@@ -254,10 +254,13 @@ async function handleQuizAction(action, body, profile, manager, delegatedDraft =
     return { student };
   }
   if (action === "quiz:list") {
+    const student = manager || delegatedDraft ? field(body, "audienceStudent") : "";
+    if (student && !usernamePattern.test(student)) throw new PortalError(422, "\u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0627\u0646\u0634\u062C\u0648 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     const offset = manager ? Number(body.offset ?? 0) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5e3) throw new PortalError(422, "\u0635\u0641\u062D\u0647\u0654 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
     const quizzes = await query("portal_quizzes", {
       ...teacher ? own : visible,
+      ...student ? { audience: 'cs.{"' + student + '"}' } : {},
       select: quizFields + ",results_confirmed_at" + (teacher ? ",notify_telegram,invitation_delivery,result_delivery" : "") + (manager ? ",portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)" : ""),
       order: manager ? "created_at.desc,id.desc" : "created_at.desc",
       limit: manager ? "51" : "50",

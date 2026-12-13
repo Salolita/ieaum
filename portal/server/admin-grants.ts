@@ -3,6 +3,7 @@ import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePer
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write, type Profile } from './portal-store.js';
 import { managementOwner } from './presence.js';
 
+import { telegram } from './telegram-delivery.js';
 import { brandCatalog, brandCmsEnabled } from './brand-content.js';
 
 const table = 'portal_admin_grants';
@@ -42,6 +43,21 @@ export async function searchAdminStudents(term: string) {
   const rows = await query<Identity[]>('portal_profiles',{role:'eq.student',active:'eq.true',student_number:'like.'+number+'*',select:identityFields,order:'student_number.asc',limit:'20'});
   return rows.filter(p=>p.telegram_id!==managementOwner().telegram).map(identity);
 }
+export async function botAdminNames(subjects:string[]) {
+  const ids = [...new Set(subjects.filter(id=>chatPattern.test(id)))];
+  const names = new Map<string,string>();
+  if (!ids.length) return names;
+  const accounts = await query<Pick<Identity,'telegram_id'|'first_name'|'last_name'>[]>('portal_profiles',{
+    telegram_id:'in.('+ids.join(',')+')',select:'telegram_id,first_name,last_name',
+  }).catch(()=>[]);
+  for (const p of accounts) if (p.telegram_id) names.set(String(p.telegram_id),[p.first_name,p.last_name].join(' ').trim());
+  await Promise.all(ids.filter(id=>!names.get(id)).map(async id=>{
+    const chat = await telegram<{id:number;type:string;first_name?:string;last_name?:string}>('getChat',{chat_id:id}).catch(()=>null);
+    if (chat?.type==='private' && String(chat.id)===id) names.set(id,[chat.first_name,chat.last_name].join(' ').trim());
+  }));
+  return names;
+}
+
 export async function listAdminGrants(channel: AdminChannel, page = 0) {
   const rows = await query<AdminGrant[]>(table,{channel:'eq.'+channel,select:fields,order:'subject.asc',limit:'21',offset:String(page*20)});
   const items = rows.slice(0,20);
@@ -49,6 +65,10 @@ export async function listAdminGrants(channel: AdminChannel, page = 0) {
     const accounts = await query<Identity[]>('portal_profiles',{id:'in.('+items.map(x=>x.subject).join(',')+')',select:identityFields});
     const names = new Map(accounts.map(p=>[p.id,identity(p).name+' · '+p.student_number]));
     for (const row of items) row.name = names.get(row.subject);
+  }
+  if (channel==='bot' && items.length) {
+    const names = await botAdminNames(items.map(row=>row.subject));
+    for (const row of items) row.name = names.get(row.subject) || undefined;
   }
   return {rows:items,more:rows.length>20};
 }
@@ -95,7 +115,9 @@ export async function manageAdminGrants(profile:Profile, body:Record<string,unkn
     if (!(channel==='site'?uuidPattern.test(subject):chatPattern.test(subject)&&!legacyBot(subject)&&subject!==managementOwner().telegram)) {
       throw new PortalError(422,'شناسه معتبر نیست یا دسترسی آن از تنظیمات فعلی ربات می‌آید.');
     }
-    return {grant:await getGrant(channel,subject)??null};
+    const grant = await getGrant(channel,subject)??null;
+    if (channel==='bot') return {grant,name:(await botAdminNames([subject])).get(subject)};
+    return {grant};
   }
   if (action==='admins:save') return {grant:await saveAdminGrant(channel,field(body,'subject'),body.permissions,body.revision)};
   const page=body.page??0;

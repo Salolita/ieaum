@@ -1,5 +1,5 @@
 import { botPermissions } from "../admin-permissions.js";
-import { getGrant, listAdminGrants, saveAdminGrant } from "./admin-grants.js";
+import { botAdminNames, getGrant, listAdminGrants, saveAdminGrant } from "./admin-grants.js";
 import { ownerTelegram } from "./presence.js";
 import { limit, PortalError, studentNumber } from "./portal-store.js";
 import { telegram } from "./telegram-delivery.js";
@@ -12,7 +12,7 @@ const button = (text, callback_data) => ({ text, callback_data });
 async function list(chat, page = 0) {
   const { rows, more } = await listAdminGrants("bot", page);
   await send(chat, rows.length ? "\u0627\u062F\u0645\u06CC\u0646 \u0631\u0628\u0627\u062A \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F." : "\u0627\u062F\u0645\u06CC\u0646\u06CC \u0627\u0632 \u0627\u06CC\u0646 \u0628\u062E\u0634 \u062A\u0639\u0631\u06CC\u0641 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.", { inline_keyboard: [
-    ...rows.map((row) => [button(row.subject, "rights:open:" + row.subject)]),
+    ...rows.map((row) => [button(row.name ? row.name + " \xB7 " + row.subject : row.subject, "rights:open:" + row.subject)]),
     [...page ? [button("\u0642\u0628\u0644\u06CC", "rights:page:" + (page - 1))] : [], ...more ? [button("\u0628\u0639\u062F\u06CC", "rights:page:" + (page + 1))] : []].filter(Boolean),
     [button("\u062A\u0639\u0631\u06CC\u0641 \u06CC\u0627 \u06CC\u0627\u0641\u062A\u0646 \u0627\u062F\u0645\u06CC\u0646", "rights:new")]
   ].filter((row) => row.length) });
@@ -20,9 +20,10 @@ async function list(chat, page = 0) {
 async function render(chat, target, messageId) {
   if (!/^[1-9][0-9]{0,15}$/.test(target)) throw new PortalError(422, "\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   const current = await getGrant("bot", target);
+  const name = (await botAdminNames([target])).get(target);
   const fields = {
     chat_id: chat,
-    text: "\u062F\u0633\u062A\u0631\u0633\u06CC \u0627\u062F\u0645\u06CC\u0646 \u0631\u0628\u0627\u062A " + target + "\n\u0628\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u0647\u0631 \u06AF\u0632\u06CC\u0646\u0647\u060C \u0647\u0645\u0627\u0646 \u062F\u0633\u062A\u0631\u0633\u06CC \u062B\u0628\u062A \u06CC\u0627 \u0644\u063A\u0648 \u0645\u06CC\u200C\u0634\u0648\u062F.",
+    text: "\u062F\u0633\u062A\u0631\u0633\u06CC \u0627\u062F\u0645\u06CC\u0646 \u0631\u0628\u0627\u062A " + (name ? name + " \xB7 " : "") + target + "\n\u0628\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u0647\u0631 \u06AF\u0632\u06CC\u0646\u0647\u060C \u0647\u0645\u0627\u0646 \u062F\u0633\u062A\u0631\u0633\u06CC \u062B\u0628\u062A \u06CC\u0627 \u0644\u063A\u0648 \u0645\u06CC\u200C\u0634\u0648\u062F.",
     reply_markup: { inline_keyboard: [
       ...buttons.map(([key, label], index) => [button((current?.permissions.includes(key) ? "\u2713 " : "\u25CB ") + label, "rights:set:" + target + ":" + index + ":" + (current?.permissions.includes(key) ? "0" : "1") + ":" + revisionTag(current?.revision))]),
       ...current ? [[button("\u0644\u063A\u0648 \u0647\u0645\u0647\u0654 \u062F\u0633\u062A\u0631\u0633\u06CC\u200C\u0647\u0627", "rights:revoke:" + target + ":" + revisionTag(current.revision))]] : [],

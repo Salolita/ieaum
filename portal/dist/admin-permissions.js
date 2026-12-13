@@ -1,5 +1,5 @@
 const brandManagePermission = "brand.content";
-const dynamicBrandPermission = (id) => /^brand\.custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
+const dynamicBrandPermission = (id) => /^brand\.(?:(?:article|source|image|card|color|part|link)-)?custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 const brandHubPermissions = {
   "brand.essence": "\u0647\u0633\u062A\u0647\u0654 \u0647\u0648\u06CC\u062A",
   "brand.ecosystem": "\u0645\u0639\u0645\u0627\u0631\u06CC \u0627\u06A9\u0648\u0633\u06CC\u0633\u062A\u0645",
@@ -62,7 +62,7 @@ const botPermissions = {
   birthday: "\u062A\u0646\u0638\u06CC\u0645 \u062A\u0628\u0631\u06CC\u06A9 \u062A\u0648\u0644\u062F",
   week: "\u062A\u0646\u0638\u06CC\u0645 \u0647\u0641\u062A\u0647\u0654 \u0632\u0648\u062C \u0648 \u0641\u0631\u062F",
   presence: "\u062A\u0646\u0638\u06CC\u0645 \u0627\u0639\u0644\u0627\u0646 \u062E\u0631\u0648\u062C \u0627\u0632 \u062C\u0644\u0633\u0647",
-  notes: "\u062A\u0646\u0638\u06CC\u0645 \u0644\u06CC\u0646\u06A9 \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647",
+  notes: "\u062A\u0646\u0638\u06CC\u0645 \u067E\u06CC\u0627\u0645\u060C \u0639\u0646\u0648\u0627\u0646 \u0648 \u0644\u06CC\u0646\u06A9 \u062C\u0632\u0648\u0647\u200C\u062E\u0648\u0646\u0647",
   jetonsAdd: "\u0627\u0641\u0632\u0627\u06CC\u0634 \u0698\u062A\u0648\u0646",
   jetonsRemove: "\u06A9\u0627\u0647\u0634 \u0698\u062A\u0648\u0646"
 };

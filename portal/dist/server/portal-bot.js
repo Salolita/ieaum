@@ -173,7 +173,7 @@ async function telegramWebhook(request) {
     } else if (typeof callback.data === "string" && callback.data.startsWith("tal:")) await talentCallback(callback);
     else if (callback.data === "service-notice:on" || callback.data === "service-notice:off") await setServiceAccessPreference(callback);
     else if (typeof callback.data === "string" && callback.data.startsWith("jeton:")) await jetonBotCallback(callback);
-    else if (callback.data === "notes:link") await openNotesSettings(callback);
+    else if (callback.data === "notes:link" || callback.data === "notes:message" || callback.data === "notes:title") await openNotesSettings(callback);
     else if (callback.data === "accounts:csv") {
       if (channel?.type === "private" && Number.isSafeInteger(channel.id) && channel.id === callback.from?.id && typeof callback.id === "string") {
         const chat2 = String(channel.id);

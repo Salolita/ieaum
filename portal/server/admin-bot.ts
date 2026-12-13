@@ -1,5 +1,5 @@
 import { botPermissions } from '../admin-permissions.js';
-import { getGrant, listAdminGrants, saveAdminGrant } from './admin-grants.js';
+import { botAdminNames, getGrant, listAdminGrants, saveAdminGrant } from './admin-grants.js';
 import type { ReviewCallback } from './account-review.js';
 import { ownerTelegram } from './presence.js';
 import { limit, PortalError, studentNumber } from './portal-store.js';
@@ -15,7 +15,7 @@ const button = (text:string,callback_data:string) => ({text,callback_data});
 async function list(chat:string, page=0) {
   const {rows,more}=await listAdminGrants('bot',page);
   await send(chat,rows.length?'ادمین ربات را انتخاب کنید.':'ادمینی از این بخش تعریف نشده است.',{inline_keyboard:[
-    ...rows.map(row=>[button(row.subject,'rights:open:'+row.subject)]),
+    ...rows.map(row=>[button(row.name ? row.name+' · '+row.subject : row.subject,'rights:open:'+row.subject)]),
     [...(page?[button('قبلی','rights:page:'+(page-1))]:[]),...(more?[button('بعدی','rights:page:'+(page+1))]:[])].filter(Boolean),
     [button('تعریف یا یافتن ادمین','rights:new')],
   ].filter(row=>row.length)});
@@ -24,8 +24,9 @@ async function list(chat:string, page=0) {
 async function render(chat:string, target:string, messageId?:number) {
   if (!/^[1-9][0-9]{0,15}$/.test(target)) throw new PortalError(422,'آیدی عددی تلگرام معتبر نیست.');
   const current=await getGrant('bot',target);
+  const name=(await botAdminNames([target])).get(target);
   const fields={
-    chat_id:chat,text:'دسترسی ادمین ربات '+target+'\nبا انتخاب هر گزینه، همان دسترسی ثبت یا لغو می‌شود.',
+    chat_id:chat,text:'دسترسی ادمین ربات '+(name ? name+' · ' : '')+target+'\nبا انتخاب هر گزینه، همان دسترسی ثبت یا لغو می‌شود.',
     reply_markup:{inline_keyboard:[
       ...buttons.map(([key,label],index)=>[button((current?.permissions.includes(key)?'✓ ':'○ ')+label,'rights:set:'+target+':'+index+':'+(current?.permissions.includes(key)?'0':'1')+':'+revisionTag(current?.revision))]),
       ...(current?[[button('لغو همهٔ دسترسی‌ها','rights:revoke:'+target+':'+revisionTag(current.revision))]]:[]),

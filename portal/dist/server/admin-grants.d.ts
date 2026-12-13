@@ -11,6 +11,7 @@ export declare function searchAdminStudents(term: string): Promise<{
     username: string;
     studentNumber: string | null;
 }[]>;
+export declare function botAdminNames(subjects: string[]): Promise<Map<string, string>>;
 export declare function listAdminGrants(channel: AdminChannel, page?: number): Promise<{
     rows: AdminGrant[];
     more: boolean;
@@ -25,6 +26,7 @@ export declare function manageAdminGrants(profile: Profile, body: Record<string,
     };
     enabled: boolean;
     rows?: undefined;
+    name?: undefined;
     grant?: undefined;
 } | {
     sections?: undefined;
@@ -35,11 +37,19 @@ export declare function manageAdminGrants(profile: Profile, body: Record<string,
         username: string;
         studentNumber: string | null;
     }[];
+    name?: undefined;
     grant?: undefined;
 } | {
     sections?: undefined;
     enabled?: undefined;
     rows?: undefined;
+    grant: AdminGrant;
+    name: string | undefined;
+} | {
+    sections?: undefined;
+    enabled?: undefined;
+    rows?: undefined;
+    name?: undefined;
     grant: AdminGrant | null;
 }>;
 export { getGrant };

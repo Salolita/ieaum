@@ -1,5 +1,6 @@
 export declare const brandManagePermission: 'brand.content';
-export declare const dynamicBrandPermission: (id: string) => id is `brand.custom-${string}`;
+type BrandGrant = `brand.custom-${string}` | `brand.${'article' | 'source' | 'image' | 'card' | 'color' | 'part' | 'link'}-custom-${string}`;
+export declare const dynamicBrandPermission: (id: string) => id is BrandGrant;
 export declare const brandHubPermissions: {
     readonly 'brand.essence': 'هستهٔ هویت';
     readonly 'brand.ecosystem': 'معماری اکوسیستم';
@@ -58,7 +59,7 @@ export declare const sitePermissions: {
     readonly 'jetons.add': 'افزایش ژتون';
     readonly 'jetons.remove': 'کاهش ژتون';
 };
-export type SitePermission = keyof typeof sitePermissions | `brand.custom-${string}`;
+export type SitePermission = keyof typeof sitePermissions | BrandGrant;
 export declare const botPermissions: {
     readonly broadcast: 'ارسال اطلاع‌رسانی';
     readonly delivery: 'وضعیت اطلاع‌رسانی';
@@ -70,7 +71,7 @@ export declare const botPermissions: {
     readonly birthday: 'تنظیم تبریک تولد';
     readonly week: 'تنظیم هفتهٔ زوج و فرد';
     readonly presence: 'تنظیم اعلان خروج از جلسه';
-    readonly notes: 'تنظیم لینک جزوه‌خونه';
+    readonly notes: 'تنظیم پیام، عنوان و لینک جزوه‌خونه';
     readonly jetonsAdd: 'افزایش ژتون';
     readonly jetonsRemove: 'کاهش ژتون';
 };
@@ -91,3 +92,4 @@ export type AdminGrant = {
     revision: string;
     name?: string;
 };
+export {};

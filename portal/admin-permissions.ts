@@ -1,6 +1,7 @@
 export const brandManagePermission = 'brand.content' as const;
-export const dynamicBrandPermission = (id: string): id is `brand.custom-${string}` =>
-  /^brand\.custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
+type BrandGrant = `brand.custom-${string}` | `brand.${'article'|'source'|'image'|'card'|'color'|'part'|'link'}-custom-${string}`;
+export const dynamicBrandPermission = (id: string): id is BrandGrant =>
+  /^brand\.(?:(?:article|source|image|card|color|part|link)-)?custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 
 export const brandHubPermissions = {
   'brand.essence':'هستهٔ هویت', 'brand.ecosystem':'معماری اکوسیستم', 'brand.expression':'بیان برند',
@@ -30,12 +31,12 @@ export const sitePermissions = {
   'legacy.quizzes':'مدیریت IEAUM · آزمون‌ها',
   'jetons.add':'افزایش ژتون', 'jetons.remove':'کاهش ژتون',
 } as const;
-export type SitePermission = keyof typeof sitePermissions | `brand.custom-${string}`;
+export type SitePermission = keyof typeof sitePermissions | BrandGrant;
 export const botPermissions = {
   broadcast:'ارسال اطلاع‌رسانی', delivery:'وضعیت اطلاع‌رسانی', accounts:'فهرست حساب‌ها',
   accountsCsv:'خروجی CSV اعضا', accountEdit:'تغییر و حذف حساب‌ها', reviews:'مدیریت درخواست‌های عضویت',
   channels:'تنظیم عضویت اجباری', birthday:'تنظیم تبریک تولد', week:'تنظیم هفتهٔ زوج و فرد',
-  presence:'تنظیم اعلان خروج از جلسه', notes:'تنظیم لینک جزوه‌خونه',
+  presence:'تنظیم اعلان خروج از جلسه', notes:'تنظیم پیام، عنوان و لینک جزوه‌خونه',
   jetonsAdd:'افزایش ژتون', jetonsRemove:'کاهش ژتون',
 } as const;
 export type BotPermission = keyof typeof botPermissions;

@@ -108,6 +108,13 @@ await assert.rejects(quizAction('quiz:list',{management:true},student),{status:4
 assert.equal((await quizAction('quiz:list',{management:true,offset:50},manager)).quizzes.length,1);
 assert.equal(quizFilter.get('owner_id'),null);
 assert.equal(quizFilter.get('offset'),'50');
+await quizAction('quiz:list',{management:true,offset:50,audienceStudent:'sample'},manager);
+assert.equal(quizFilter.get('audience'),'cs.{"sample"}');
+assert.equal(quizFilter.get('offset'),'50');
+await assert.rejects(quizAction('quiz:list',{management:true,audienceStudent:'sample,other'},manager),{status:422});
+await quizAction('quiz:list',{audienceStudent:'unlinked'},student);
+assert.equal(quizFilter.get('audience'),'cs.{"sample"}');
+await quizAction('quiz:list',{management:true},manager);
 assert.ok(quizFilter.get('select').endsWith(',portal_profiles!portal_quizzes_owner_id_fkey(first_name,last_name)'));
 process.env.TELEGRAM_ADMIN_IDS = '777,8592192595';
 const admin = {...teacher,telegram_id:'777'};

@@ -28,6 +28,7 @@ let hasJoined = false;
 let tablesReady = true;
 const messages = [];
 let notesUrl = null;
+const preferences = {};
 const attendance = new Map();
 const expiryNotices = [];
 const expiryKey = 'a'.repeat(72);
@@ -95,8 +96,11 @@ globalThis.fetch = async (input, options = {}) => {
     return Response.json(channelEnabled ? [{ chat_id:'-10000000001', title:'کانال نمونه', invite_url:'https://t.me/sample', enabled:true }] : []);
   }
   if (action === 'portal_bot_preferences') {
-    if (options.method === 'PATCH') notesUrl=body.notes_group_url;
-    return Response.json([{notes_group_url:notesUrl}]);
+    if (options.method === 'PATCH') {
+      Object.assign(preferences,body);
+      if ('notes_group_url' in body) notesUrl=body.notes_group_url;
+    }
+    return Response.json([{id:1,...preferences,notes_group_url:notesUrl}]);
   }
   if (action === 'portal_record_bot_contact') return Response.json(null);
   throw Error(url.href);
@@ -276,7 +280,7 @@ assert.ok(messages.at(-1).reply_markup.keyboard);
 await open();
 assert.match(messages.at(-1).text, /سرویس را انتخاب/);
 const botMessage = (id, text, reply_to_message) => hook({ message:{ chat:{ type:'private', id }, from:{ id }, text, reply_to_message } });
-const notesCallback = (id) => hook({ callback_query:{ id:'note', from:{ id }, message:{ chat:{type:'private',id} }, data:'notes:link' } });
+const notesCallback = (id,data='notes:link') => hook({ callback_query:{ id:'note', from:{ id }, message:{ chat:{type:'private',id} }, data } });
 await botMessage(platformOwner,'جزوات');
 assert.equal(messages.at(-1).reply_markup.inline_keyboard[0][0].callback_data,'notes:link');
 await notesCallback(platformOwner);
@@ -289,4 +293,14 @@ await botMessage(platformOwner,'https://t.me/NotesSample',noteReply);
 assert.equal(notesUrl,'https://t.me/NotesSample');
 await botMessage(888,'جزوه‌خونه');
 assert.deepEqual(messages.at(-1).reply_markup.inline_keyboard,[[{text:'ورود به گروه جزوه‌خونه',url:notesUrl}]]);
+for (const [action,value] of [['message','این ربات را باز کنید.'],['title','ورود به ربات']]) {
+  await notesCallback(platformOwner,'notes:'+action);
+  const prompt = {text:messages.at(-1).text,from:{is_bot:true}};
+  await botMessage(888,'نادرست',prompt);
+  assert.notEqual(preferences['notes_'+(action==='title'?'link_title':'message')],'نادرست');
+  await botMessage(platformOwner,value,prompt);
+}
+await botMessage(888,'جزوه‌خونه');
+assert.equal(messages.at(-1).text,'این ربات را باز کنید.');
+assert.deepEqual(messages.at(-1).reply_markup.inline_keyboard,[[{text:'ورود به ربات',url:notesUrl}]]);
 console.log('Verified presentation reset and owner-only removal, service cards, contact replacement, membership, and notes link permissions.');

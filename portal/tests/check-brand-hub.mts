@@ -139,7 +139,12 @@ try {
   }));
   const customId = 'custom-'+randomUUID();
   const customRight = 'brand.'+customId;
-  const snapshot = {groups:[{id:customId,title:'رسانهٔ آزمایشی'}]};
+  const leaf = 'custom-'+randomUUID();
+  const part = 'custom-'+randomUUID();
+  const doc = 'custom-'+randomUUID();
+  const snapshot = {groups:[{id:customId,title:'رسانهٔ آزمایشی'}],
+    articles:[{id:leaf,group:customId,title:'مقاله',sections:[{accessId:part,title:'بند'}]}],
+    sources:[{id:doc,title:'راهنما'}]};
   const initial = await (await cms('read',owner.session)).json();
   assert.equal(initial.content,null);
   assert.equal((await cms('read',randomBytes(24).toString('base64url'))).status,401);
@@ -152,11 +157,16 @@ try {
   assert.equal((await cms('save',owner.session,{revision:initial.revision,content:snapshot})).status,409);
   assert.equal((await adminAction(adminCookie,{action:'admins:brand-catalog',channel:'site'})).status,403);
   const catalog = await adminAction(ownerCookie,{action:'admins:brand-catalog',channel:'site'});
-  assert.deepEqual(await catalog.json(),{enabled:true,sections:{[customRight]:'رسانهٔ آزمایشی'}});
+  assert.deepEqual(await catalog.json(),{enabled:true,sections:{[customRight]:'رسانهٔ آزمایشی',
+    ['brand.article-'+leaf]:'رسانهٔ آزمایشی · مقاله',['brand.part-'+part]:'مقاله · بند',['brand.source-'+doc]:'سند · راهنما'}});
+  assert.equal((await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,
+    permissions:['brand.article-custom-'+randomUUID()]})).status,422);
   const saved = await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,permissions:[customRight]});
   assert.equal(saved.status,200);
   assert.equal((await (await bridge('session',session)).json()).cmsManage,false);
   assert.deepEqual((await (await bridge('session',session)).json()).sections,[customId]);
+  await query("update public.portal_admin_grants set permissions=array[$1::text] where subject=$2",['brand.part-'+part,adminId]);
+  assert.deepEqual((await (await bridge('session',session)).json()).sections,['part-'+part]);
   assert.equal((await cms('save',session,{revision:(await updated.json()).revision,content:snapshot})).status,403);
   assert.equal((await cms('upload',session,{filename:'نمونه.pdf',bytes})).status,403);
   await query("update public.portal_admin_grants set permissions=array['brand.content'] where subject=$1",[adminId]);

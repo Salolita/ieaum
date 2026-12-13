@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePermission, hasSitePermission } from "../admin-permissions.js";
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write } from "./portal-store.js";
 import { managementOwner } from "./presence.js";
+import { telegram } from "./telegram-delivery.js";
 import { brandCatalog, brandCmsEnabled } from "./brand-content.js";
 const table = "portal_admin_grants";
 const fields = "subject,channel,permissions,revision";
@@ -36,6 +37,21 @@ async function searchAdminStudents(term) {
   const rows = await query("portal_profiles", { role: "eq.student", active: "eq.true", student_number: "like." + number + "*", select: identityFields, order: "student_number.asc", limit: "20" });
   return rows.filter((p) => p.telegram_id !== managementOwner().telegram).map(identity);
 }
+async function botAdminNames(subjects) {
+  const ids = [...new Set(subjects.filter((id) => chatPattern.test(id)))];
+  const names = /* @__PURE__ */ new Map();
+  if (!ids.length) return names;
+  const accounts = await query("portal_profiles", {
+    telegram_id: "in.(" + ids.join(",") + ")",
+    select: "telegram_id,first_name,last_name"
+  }).catch(() => []);
+  for (const p of accounts) if (p.telegram_id) names.set(String(p.telegram_id), [p.first_name, p.last_name].join(" ").trim());
+  await Promise.all(ids.filter((id) => !names.get(id)).map(async (id) => {
+    const chat = await telegram("getChat", { chat_id: id }).catch(() => null);
+    if (chat?.type === "private" && String(chat.id) === id) names.set(id, [chat.first_name, chat.last_name].join(" ").trim());
+  }));
+  return names;
+}
 async function listAdminGrants(channel, page = 0) {
   const rows = await query(table, { channel: "eq." + channel, select: fields, order: "subject.asc", limit: "21", offset: String(page * 20) });
   const items = rows.slice(0, 20);
@@ -43,6 +59,10 @@ async function listAdminGrants(channel, page = 0) {
     const accounts = await query("portal_profiles", { id: "in.(" + items.map((x) => x.subject).join(",") + ")", select: identityFields });
     const names = new Map(accounts.map((p) => [p.id, identity(p).name + " \xB7 " + p.student_number]));
     for (const row of items) row.name = names.get(row.subject);
+  }
+  if (channel === "bot" && items.length) {
+    const names = await botAdminNames(items.map((row) => row.subject));
+    for (const row of items) row.name = names.get(row.subject) || void 0;
   }
   return { rows: items, more: rows.length > 20 };
 }
@@ -81,7 +101,9 @@ async function manageAdminGrants(profile, body) {
     if (!(channel === "site" ? uuidPattern.test(subject) : chatPattern.test(subject) && !legacyBot(subject) && subject !== managementOwner().telegram)) {
       throw new PortalError(422, "\u0634\u0646\u0627\u0633\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A \u06CC\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0622\u0646 \u0627\u0632 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0641\u0639\u0644\u06CC \u0631\u0628\u0627\u062A \u0645\u06CC\u200C\u0622\u06CC\u062F.");
     }
-    return { grant: await getGrant(channel, subject) ?? null };
+    const grant = await getGrant(channel, subject) ?? null;
+    if (channel === "bot") return { grant, name: (await botAdminNames([subject])).get(subject) };
+    return { grant };
   }
   if (action === "admins:save") return { grant: await saveAdminGrant(channel, field(body, "subject"), body.permissions, body.revision) };
   const page = body.page ?? 0;
@@ -89,6 +111,7 @@ async function manageAdminGrants(profile, body) {
   return listAdminGrants(channel, page);
 }
 export {
+  botAdminNames,
   botAllowed,
   botGrants,
   getGrant,

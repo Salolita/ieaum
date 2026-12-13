@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {sitePermissions} from '../admin-permissions.js';
+import {brandHubPermissions, dynamicBrandPermission} from '../admin-permissions.js';
 import { field, limit, PortalError, query, uuidPattern, write, type Profile } from './portal-store.js';
 
 const contentTable = 'portal_brand_hub_content';
@@ -11,10 +11,14 @@ type Catalog = Record<string, string>;
 type Published = { revision: string; catalog: Catalog; retired: string[]; content: Record<string, unknown> | null };
 type Asset = { id: string; filename: string; type: string; bytes: string };
 
-export async function brandCatalog(): Promise<Catalog> {
+export async function brandCatalog(includeLegacyItems=true): Promise<Catalog> {
   if (!brandCmsEnabled()) return {};
-  const [record] = await query<Pick<Published, 'catalog'>[]>(contentTable, { ...published, select:'catalog', limit:'1' });
-  return record?.catalog ?? {};
+  const [record] = await query<Pick<Published,'catalog'|'revision'>[]>(contentTable, { ...published, select:'catalog,revision', limit:'1' });
+  if (!includeLegacyItems || !record || Object.hasOwn(record.catalog,'brand.gallery')) return record?.catalog ?? {};
+  // Derive permissions for content published before item-level grants existed.
+  const [legacy] = await query<Pick<Published,'content'>[]>(contentTable,{...published,select:'content',revision:'eq.'+record.revision,limit:'1'});
+  if (!legacy) throw new PortalError(409,'محتوا هم‌زمان تغییر کرد. فهرست مجوزها را دوباره دریافت کنید.');
+  return legacy.content ? catalogFor(legacy.content) : record.catalog;
 }
 
 function catalogFor(snapshot: Record<string, unknown>): Catalog {
@@ -28,9 +32,31 @@ function catalogFor(snapshot: Record<string, unknown>): Catalog {
     }
     if (customId.test(group.id)) pairs.push(['brand.' + group.id, group.title.trim()]);
   }
+  const titles = new Map(snapshot.groups.map(group=>[group.id,group.title]));
+  const display = snapshot.display as Record<string,unknown> | undefined;
+  for (const right of Object.keys(brandHubPermissions)) {
+    const id = right.slice(6);
+    const label = display?.[id] ?? titles.get(id);
+    if (typeof label==='string' && label.trim()) pairs.push([right,label.trim()]);
+  }
+  function add(kind:string, id:unknown, label:string) {
+    const key = 'brand.'+kind+'-'+id;
+    if (dynamicBrandPermission(key)) pairs.push([key,label]);
+  }
+  for (const [key,kind,label] of [['articles','article','مقاله'],['sources','source','سند'],['gallery','image','تصویر'],
+    ['dimensions','card','کارت'],['colors','color','رنگ'],['links','link','پیوند']]) {
+    const rows = key==='links'?display?.links:snapshot[key];
+    if (!Array.isArray(rows)) continue;
+    for (const item of rows) {
+      const prefix = kind==='article' ? (titles.get(item.group) ?? label) : label;
+      add(kind,item.id??item.accessId,prefix+' · '+(item.title??item.label??item.name));
+      if (kind==='article' && Array.isArray(item.sections)) {
+        for (const part of item.sections) add('part',part.accessId,item.title+' · '+part.title);
+      }
+    }
+  }
   const catalog = Object.fromEntries(pairs);
   if (Object.keys(catalog).length !== pairs.length) throw new PortalError(422, 'شناسهٔ بخش تکراری است.');
-  if (pairs.length + Object.keys(sitePermissions).length > 64) throw new PortalError(422,'به سقف تعداد بخش‌های سفارشی رسیده‌اید.');
   return catalog;
 }
 
@@ -60,10 +86,11 @@ export async function brandCmsAction(action: string, body: Record<string, unknow
     }
     const content = snapshot as Record<string, unknown>;
     const catalog = catalogFor(content);
-    const [previous] = await query<Published[]>(contentTable,{...published,select:'catalog,retired',revision:'eq.'+revision,limit:'1'});
+    const [previous] = await query<Published[]>(contentTable,{...published,select:'catalog,retired,content',revision:'eq.'+revision,limit:'1'});
     if (!previous) throw new PortalError(409,'محتوا هم‌زمان تغییر کرد. نسخهٔ تازه را دوباره باز کنید.');
     if (previous.retired.some(id=>Object.hasOwn(catalog,id))) throw new PortalError(422,'شناسهٔ یک بخش حذف‌شده دوباره قابل استفاده نیست.');
-    const retired = [...previous.retired,...Object.keys(previous.catalog).filter(id=>!Object.hasOwn(catalog,id))];
+    const previousCatalog = previous.content ? catalogFor(previous.content) : previous.catalog;
+    const retired = [...previous.retired,...Object.keys(previousCatalog).filter(id=>dynamicBrandPermission(id)&&!Object.hasOwn(catalog,id))];
     const [saved] = await write<Pick<Published,'revision'>[]>(contentTable,'PATCH',{
       revision:randomUUID(), content, catalog, retired,
     }, { ...published, revision:'eq.'+revision, select:'revision' });
