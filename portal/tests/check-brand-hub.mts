@@ -164,6 +164,24 @@ try {
     permissions:['brand.article-custom-'+randomUUID()]})).status,422);
   assert.equal((await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,
     permissions:['brand.source-base-missing']})).status,422);
+  const articleKey = 'brand.article-'+leaf;
+  const partKey = 'brand.part-'+part;
+  const scopedPart = [customRight,articleKey,partKey].join('>');
+  const scopedDoc = 'brand.documents>brand.source-base-master';
+  for (const invalid of ['brand.source-base-master',articleKey,partKey,articleKey+'>'+partKey,
+    customRight+'>'+partKey,'brand.gallery>brand.source-base-master','brand.essence>'+scopedPart]) {
+    assert.equal((await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,
+      permissions:[invalid]})).status,422);
+  }
+  const scoped = await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,
+    permissions:[scopedPart,scopedDoc]});
+  assert.equal(scoped.status,200);
+  assert.deepEqual((await (await bridge('session',session)).json()).sections,['part-'+part,'source-base-master']);
+  // A stale or incomplete path cannot activate the item or its siblings.
+  await query("update public.portal_admin_grants set permissions=array[$1::text] where subject=$2",
+    ['brand.essence>'+articleKey+'>'+partKey,adminId]);
+  assert.equal((await bridge('session',session)).status,401);
+  await query("delete from public.portal_admin_grants where subject=$1",[adminId]);
   const saved = await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,permissions:[customRight]});
   assert.equal(saved.status,200);
   assert.equal((await (await bridge('session',session)).json()).cmsManage,false);

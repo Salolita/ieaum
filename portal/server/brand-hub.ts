@@ -1,11 +1,11 @@
-import { brandHubPermissions, brandHubSections, brandManagePermission, dynamicBrandPermission } from '../admin-permissions.js';
+import { brandHubPermissions, brandHubSections, brandManagePermission, dynamicBrandPermission, currentBrandGrant, isBrandPath } from '../admin-permissions.js';
 import { grantsForSite } from './admin-grants.js';
 import { managementOwner } from './presence.js';
 import { cookieValue, currentProfile, digest, equalSecret, field, limit, PortalError, query, readBody, reply,
   setting, studentNumber, token, tokenPattern, verifyPassword, write, type Profile } from './portal-store.js';
 import { notifyServiceAccess } from './service-access-notices.js';
 
-import { brandCatalog, brandCmsAction, brandCmsEnabled } from './brand-content.js';
+import { brandCatalog, brandPermissionTree, brandCmsAction, brandCmsEnabled } from './brand-content.js';
 
 const table = 'portal_brand_hub_handoffs';
 const sessionFields = 'portal_session_hash';
@@ -31,13 +31,22 @@ function origin() {
 async function access(profile:Profile, owner:boolean, grants:readonly string[]) {
   const available = brandCmsEnabled();
   const manage = available && (owner || profile.role === 'student' && grants.includes(brandManagePermission));
-  const needsItems = !owner && !manage && grants.some(id=>dynamicBrandPermission(id) && !id.startsWith('brand.custom-'));
-  const dynamic = available && (owner || manage || grants.some(dynamicBrandPermission))
-    ? Object.keys(await brandCatalog(needsItems ? grants : []).catch(() => ({}))).filter(dynamicBrandPermission) : [];
-  const allowed = owner || manage
-    ? [...brandHubSections(Object.keys(brandHubPermissions)),...dynamic.filter(id=>id.startsWith('brand.custom-')||id.startsWith('brand.link-')).map(id=>id.slice(6))]
-    : profile.role === 'student'
-      ? [...brandHubSections(grants),...dynamic.filter(id=>grants.includes(id)).map(id=>id.slice(6))] : [];
+  const allowed = brandHubSections(owner || manage ? Object.keys(brandHubPermissions) : profile.role==='student' ? grants : []);
+  if (available && (owner || manage)) {
+    const catalog = await brandCatalog([]).catch(() => ({}));
+    for (const id of Object.keys(catalog)) {
+      if (dynamicBrandPermission(id) && (id.startsWith('brand.custom-') || id.startsWith('brand.link-'))) allowed.push(id.slice(6));
+    }
+  } else if (available && profile.role==='student' && grants.some(id=>dynamicBrandPermission(id)||isBrandPath(id))) {
+    // Recheck the published hierarchy on every session. Pass only the granted
+    // endpoint to contentFor: a raw ancestor would expose its entire subtree.
+    const tree = await brandPermissionTree().catch(()=>null);
+    if (tree) for (const id of grants) {
+      if (!dynamicBrandPermission(id) && !isBrandPath(id)) continue;
+      const path = currentBrandGrant(id,tree);
+      if (path) allowed.push(path.slice(path.lastIndexOf('>')+1+'brand.'.length));
+    }
+  }
   return { allowed, manage, available };
 }
 

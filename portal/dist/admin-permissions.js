@@ -10,6 +10,24 @@ const brandHubPermissions = {
   "brand.gallery": "\u06AF\u0627\u0644\u0631\u06CC \u0622\u06CC\u0648\u0645",
   "brand.palette": "\u067E\u0627\u0644\u062A \u0631\u0646\u06AF"
 };
+const isBrandPath = (id) => id.startsWith("brand.") && id.includes(">brand.");
+function brandPath(id, tree) {
+  const path = [id];
+  while (dynamicBrandPermission(id) && Object.hasOwn(tree.sections, id)) {
+    if (id.startsWith("brand.custom-")) return path.join(">");
+    const parent = tree.parents[id];
+    if (!parent || path.includes(parent)) return "";
+    path.unshift(parent);
+    if (Object.hasOwn(brandHubPermissions, parent) || parent === "brand.links") return path.join(">");
+    id = parent;
+  }
+  return "";
+}
+function currentBrandGrant(grant, tree) {
+  if (!isBrandPath(grant)) return dynamicBrandPermission(grant) ? brandPath(grant, tree) : grant;
+  const leaf = grant.slice(grant.lastIndexOf(">") + 1);
+  return grant === brandPath(leaf, tree) ? grant : "";
+}
 const brandHubSections = (grants) => Object.keys(brandHubPermissions).filter((right) => grants.includes(right)).map((right) => right.slice("brand.".length));
 const sitePermissions = {
   ...brandHubPermissions,
@@ -77,8 +95,11 @@ export {
   brandHubPermissions,
   brandHubSections,
   brandManagePermission,
+  brandPath,
   canOpenDashboard,
+  currentBrandGrant,
   dynamicBrandPermission,
   hasSitePermission,
+  isBrandPath,
   sitePermissions
 };

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePermission, hasSitePermission, type AdminChannel, type AdminGrant, type BotPermission, type SitePermission } from '../admin-permissions.js';
+import { botPermissions, sitePermissions, dynamicBrandPermission, brandPath, isBrandPath, brandManagePermission, hasSitePermission, type AdminChannel, type AdminGrant, type BotPermission, type SitePermission } from '../admin-permissions.js';
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write, type Profile } from './portal-store.js';
 import { managementOwner } from './presence.js';
 
 import { telegram } from './telegram-delivery.js';
-import { brandCatalog, brandCmsEnabled, brandPermissionTree } from './brand-content.js';
+import { brandCmsEnabled, brandPermissionTree } from './brand-content.js';
 
 const table = 'portal_admin_grants';
 const fields = 'subject,channel,permissions,revision';
@@ -20,7 +20,7 @@ const legacyBot = (chat:string) => (process.env.TELEGRAM_ADMIN_IDS ?? '').split(
 export async function grantsForSite(profile: Profile | null): Promise<SitePermission[]> {
   if (!profile?.active) return [];
   const row = await getGrant('site',profile.id).catch(() => undefined);
-  return (row?.permissions ?? []).filter((id):id is SitePermission=>Object.hasOwn(sitePermissions,id) || brandCmsEnabled() && dynamicBrandPermission(id));
+  return (row?.permissions ?? []).filter((id):id is SitePermission=>Object.hasOwn(sitePermissions,id) || brandCmsEnabled() && (dynamicBrandPermission(id) || isBrandPath(id)));
 }
 export async function siteAllowed(profile: Profile | null, right: SitePermission, legacy = false) {
   return legacy || hasSitePermission(await grantsForSite(profile),right);
@@ -76,9 +76,15 @@ export async function listAdminGrants(channel: AdminChannel, page = 0) {
 export async function saveAdminGrant(channel: AdminChannel, subject: string, permissions: unknown, revision: unknown) {
   if (channel==='bot' ? !chatPattern.test(subject) || subject===managementOwner().telegram || legacyBot(subject)
       : !uuidPattern.test(subject)) throw new PortalError(422,'این شناسه برای تعریف ادمین قابل استفاده نیست.');
-  const dynamic = channel==='site' && Array.isArray(permissions) && permissions.some(right=>typeof right==='string' && dynamicBrandPermission(right))
-    ? await brandCatalog() : {};
-  const catalog = channel==='site' ? {...sitePermissions,...dynamic} : botPermissions;
+  const catalog: Record<string,string> = channel==='site' ? {...sitePermissions} : botPermissions;
+  if (channel==='site' && Array.isArray(permissions) && permissions.some(right=>
+    typeof right==='string' && (dynamicBrandPermission(right) || isBrandPath(right)))) {
+    const tree = await brandPermissionTree();
+    for (const [id,label] of Object.entries(tree.sections)) {
+      const path = brandPath(id,tree);
+      if (path) catalog[path] = label;
+    }
+  }
   if (!Array.isArray(permissions) || permissions.length>64 ||
       permissions.some(right=>typeof right!=='string'||!Object.hasOwn(catalog,right)||right===brandManagePermission&&!brandCmsEnabled()) ||
       (revision!==null && (typeof revision!=='string'||!uuidPattern.test(revision)))) {

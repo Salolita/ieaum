@@ -9,6 +9,32 @@ export const brandHubPermissions = {
   'brand.products':'محصولات و خدمات', 'brand.strategy':'راهبرد و توسعه', 'brand.documents':'آرشیو اسناد',
   'brand.gallery':'گالری آیوم', 'brand.palette':'پالت رنگ',
 } as const;
+// A scoped grant carries the checked ancestors, without granting their siblings.
+// One path occupies one slot in the existing permissions array.
+type BrandPath = `brand.${string}>brand.${string}`;
+export const isBrandPath = (id:string): id is BrandPath => id.startsWith('brand.') && id.includes('>brand.');
+export type BrandTree = {sections:Record<string,string>;parents:Record<string,string>};
+export function brandPath(id:string, tree:BrandTree):string {
+  const path = [id];
+  while (dynamicBrandPermission(id) && Object.hasOwn(tree.sections,id)) {
+    if (id.startsWith('brand.custom-')) return path.join('>');
+    const parent = tree.parents[id];
+    if (!parent || path.includes(parent)) return '';
+    path.unshift(parent);
+    if (Object.hasOwn(brandHubPermissions,parent) || parent==='brand.links') return path.join('>');
+    id = parent;
+  }
+  return '';
+}
+
+// Legacy individual grants are shown under their parent and upgraded on next save.
+// An already scoped grant must never silently follow an item to another section.
+export function currentBrandGrant(grant:string, tree:BrandTree):string {
+  if (!isBrandPath(grant)) return dynamicBrandPermission(grant) ? brandPath(grant,tree) : grant;
+  const leaf = grant.slice(grant.lastIndexOf('>')+1);
+  return grant===brandPath(leaf,tree) ? grant : '';
+}
+
 export const brandHubSections = (grants: readonly string[]) =>
   Object.keys(brandHubPermissions).filter(right=>grants.includes(right)).map(right=>right.slice('brand.'.length));
 
@@ -32,7 +58,7 @@ export const sitePermissions = {
   'legacy.quizzes':'مدیریت IEAUM · آزمون‌ها',
   'jetons.add':'افزایش ژتون', 'jetons.remove':'کاهش ژتون',
 } as const;
-export type SitePermission = keyof typeof sitePermissions | BrandGrant;
+export type SitePermission = keyof typeof sitePermissions | BrandGrant | BrandPath;
 export const botPermissions = {
   broadcast:'ارسال اطلاع‌رسانی', delivery:'وضعیت اطلاع‌رسانی', accounts:'فهرست حساب‌ها',
   accountsCsv:'خروجی CSV اعضا', accountEdit:'تغییر و حذف حساب‌ها', reviews:'مدیریت درخواست‌های عضویت',

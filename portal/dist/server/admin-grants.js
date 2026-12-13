@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePermission, hasSitePermission } from "../admin-permissions.js";
+import { botPermissions, sitePermissions, dynamicBrandPermission, brandPath, isBrandPath, brandManagePermission, hasSitePermission } from "../admin-permissions.js";
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write } from "./portal-store.js";
 import { managementOwner } from "./presence.js";
 import { telegram } from "./telegram-delivery.js";
-import { brandCatalog, brandCmsEnabled, brandPermissionTree } from "./brand-content.js";
+import { brandCmsEnabled, brandPermissionTree } from "./brand-content.js";
 const table = "portal_admin_grants";
 const fields = "subject,channel,permissions,revision";
 const chatPattern = /^[1-9][0-9]{0,15}$/;
@@ -16,7 +16,7 @@ const legacyBot = (chat) => (process.env.TELEGRAM_ADMIN_IDS ?? "").split(",").so
 async function grantsForSite(profile) {
   if (!profile?.active) return [];
   const row = await getGrant("site", profile.id).catch(() => void 0);
-  return (row?.permissions ?? []).filter((id) => Object.hasOwn(sitePermissions, id) || brandCmsEnabled() && dynamicBrandPermission(id));
+  return (row?.permissions ?? []).filter((id) => Object.hasOwn(sitePermissions, id) || brandCmsEnabled() && (dynamicBrandPermission(id) || isBrandPath(id)));
 }
 async function siteAllowed(profile, right, legacy = false) {
   return legacy || hasSitePermission(await grantsForSite(profile), right);
@@ -68,8 +68,14 @@ async function listAdminGrants(channel, page = 0) {
 }
 async function saveAdminGrant(channel, subject, permissions, revision) {
   if (channel === "bot" ? !chatPattern.test(subject) || subject === managementOwner().telegram || legacyBot(subject) : !uuidPattern.test(subject)) throw new PortalError(422, "\u0627\u06CC\u0646 \u0634\u0646\u0627\u0633\u0647 \u0628\u0631\u0627\u06CC \u062A\u0639\u0631\u06CC\u0641 \u0627\u062F\u0645\u06CC\u0646 \u0642\u0627\u0628\u0644 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u06CC\u0633\u062A.");
-  const dynamic = channel === "site" && Array.isArray(permissions) && permissions.some((right) => typeof right === "string" && dynamicBrandPermission(right)) ? await brandCatalog() : {};
-  const catalog = channel === "site" ? { ...sitePermissions, ...dynamic } : botPermissions;
+  const catalog = channel === "site" ? { ...sitePermissions } : botPermissions;
+  if (channel === "site" && Array.isArray(permissions) && permissions.some((right) => typeof right === "string" && (dynamicBrandPermission(right) || isBrandPath(right)))) {
+    const tree = await brandPermissionTree();
+    for (const [id, label] of Object.entries(tree.sections)) {
+      const path = brandPath(id, tree);
+      if (path) catalog[path] = label;
+    }
+  }
   if (!Array.isArray(permissions) || permissions.length > 64 || permissions.some((right) => typeof right !== "string" || !Object.hasOwn(catalog, right) || right === brandManagePermission && !brandCmsEnabled()) || revision !== null && (typeof revision !== "string" || !uuidPattern.test(revision))) {
     throw new PortalError(422, "\u0641\u0647\u0631\u0633\u062A \u0645\u062C\u0648\u0632\u0647\u0627 \u06CC\u0627 \u0646\u0633\u062E\u0647\u0654 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
   }

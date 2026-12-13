@@ -11,6 +11,14 @@ export declare const brandHubPermissions: {
     readonly 'brand.gallery': 'گالری آیوم';
     readonly 'brand.palette': 'پالت رنگ';
 };
+type BrandPath = `brand.${string}>brand.${string}`;
+export declare const isBrandPath: (id: string) => id is BrandPath;
+export type BrandTree = {
+    sections: Record<string, string>;
+    parents: Record<string, string>;
+};
+export declare function brandPath(id: string, tree: BrandTree): string;
+export declare function currentBrandGrant(grant: string, tree: BrandTree): string;
 export declare const brandHubSections: (grants: readonly string[]) => string[];
 export declare const sitePermissions: {
     readonly 'brand.essence': 'هستهٔ هویت';
@@ -59,7 +67,7 @@ export declare const sitePermissions: {
     readonly 'jetons.add': 'افزایش ژتون';
     readonly 'jetons.remove': 'کاهش ژتون';
 };
-export type SitePermission = keyof typeof sitePermissions | BrandGrant;
+export type SitePermission = keyof typeof sitePermissions | BrandGrant | BrandPath;
 export declare const botPermissions: {
     readonly broadcast: 'ارسال اطلاع‌رسانی';
     readonly delivery: 'وضعیت اطلاع‌رسانی';
