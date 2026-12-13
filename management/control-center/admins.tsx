@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { botPermissions, brandHubPermissions, brandManagePermission, dynamicBrandPermission, sitePermissions, type AdminChannel, type AdminGrant } from '../../portal/admin-permissions';
+import { BrandRights, type BrandCatalog } from './BrandRights';
+import { botPermissions, dynamicBrandPermission, sitePermissions, type AdminChannel, type AdminGrant } from '../../portal/admin-permissions';
 import { navigation } from './registry';
 import { api, errorMessage } from './api';
 import { LoadState, useData } from './widgets';
@@ -28,18 +29,14 @@ function GrantList({channel}:{channel:AdminChannel}) {
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
   const records=useData<{rows:AdminGrant[];more:boolean}>({action:'admins:list',channel,page},version);
-  const brandCatalog=useData<{sections:Record<string,string>;enabled:boolean}>({action:'admins:brand-catalog',channel},version,channel==='site');
+  const brandCatalog=useData<BrandCatalog>({action:'admins:brand-catalog',channel},version,channel==='site');
   const catalog=Object.entries(channel==='site'?sitePermissions:botPermissions);
   const groups=channel==='site' ? [
     ...navigation.map(group=>[group.label,catalog.filter(([id])=>group.routes.some(([route])=>id===route||id.startsWith(route+'.')))] as const),
     ['مدیریت IEAUM',catalog.filter(([id])=>id.startsWith('legacy.'))],
     ['مدیریت ژتون‌ها',catalog.filter(([id])=>id.startsWith('jetons.'))],
-    ['برند‌هاب',[
-      ...Object.entries({...brandHubPermissions,...brandCatalog.value?.sections}),
-      ...(brandCatalog.value?.enabled?[[brandManagePermission,sitePermissions[brandManagePermission]]]:[]),
-    ]],
   ] as const : [['عملیات ربات',catalog]] as const;
-  const select=(value:Draft)=>{if(channel==='site') brandCatalog.retry();setDraft(value);setError('');setNotice('');};
+  const select=(value:Draft)=>{setDraft(value);setError('');setNotice('');};
   async function save(permissions:string[]) {
     if (!draft || busy) return;
     if (!permissions.length && !confirm('همهٔ مجوزهای این ادمین لغو شوند؟')) return;
@@ -47,7 +44,9 @@ function GrantList({channel}:{channel:AdminChannel}) {
     try {
       const valid=channel==='site' && brandCatalog.value?.enabled
         ? permissions.filter(right=>!dynamicBrandPermission(right)||Object.hasOwn(brandCatalog.value!.sections,right)) : permissions;
+      if (valid.length>64) throw new Error('حداکثر ۶۴ مجوز قابل ذخیره است. تعداد انتخاب‌ها را کاهش دهید.');
       if (permissions.length && !valid.length) throw new Error('موارد انتخاب‌شده حذف شده‌اند. مجوزها را دوباره بررسی کنید.');
+      if (valid.length !== permissions.length && !confirm('برخی از موارد قبلی دیگر در فهرست منتشرشده نیستند. مجوزهای باقی‌مانده ذخیره شوند؟')) return;
       await api({action:'admins:save',channel,subject:draft.subject,revision:draft.revision,permissions:valid});
       setNotice(permissions.length?'مجوزها ذخیره شدند.':'دسترسی لغو شد.');
       setDraft(undefined);setVersion(v=>v+1);
@@ -93,13 +92,15 @@ function GrantList({channel}:{channel:AdminChannel}) {
     {draft&&<div className="cc-card cc-stack">
       <h2>مجوزهای <bdi>{draft.name??draft.subject}</bdi>{channel==='bot' && draft.name && <> · <bdi>{draft.subject}</bdi></>}</h2>
       <p>مجوزهای ویرایش، دسترسی به اطلاعات همان بخش را هم فعال می‌کنند.</p>
-      {channel==='site'&&brandCatalog.error&&<p role="status">فهرست بخش‌های سفارشی برندهاب دریافت نشد.</p>}
-      {channel==='site' && <p>در برندهاب، مجوز هر بخش همهٔ محتوای آن را باز می‌کند. برای دسترسی محدود، فقط موارد دلخواه را انتخاب کنید و مجوز بخش مادر و مدیریت کل محتوا را خاموش بگذارید.</p>}
-      {channel==='site' && <button type="button" className="cc-button" disabled={busy} onClick={brandCatalog.retry}>به‌روزرسانی فهرست مجوزهای برندهاب</button>}
       {groups.map(([group,options])=><fieldset className="cc-admin-rights" key={group}><legend>{group}</legend>
         {options.map(([id,label])=><label key={id}><input type="checkbox" checked={draft.permissions.includes(id)} disabled={busy}
           onChange={event=>setDraft({...draft,permissions:event.target.checked?[...draft.permissions,id]:draft.permissions.filter(right=>right!==id)})}/>{label}</label>)}
       </fieldset>)}
+      {channel==='site' && <>
+        <button type="button" className="cc-button" disabled={busy} onClick={brandCatalog.retry}>به‌روزرسانی فهرست مجوزهای برند‌هاب</button>
+        {brandCatalog.value ? <BrandRights key={draft.subject} catalog={brandCatalog.value} permissions={draft.permissions}
+          change={permissions=>setDraft({...draft,permissions})} busy={busy}/> : <LoadState error={brandCatalog.error} retry={brandCatalog.retry}/>}
+      </>}
       <div className="cc-actions"><button type="button" className="cc-button cc-primary" disabled={busy||!draft.permissions.length||(channel==='site'&&!brandCatalog.value)} onClick={()=>void save(draft.permissions)}>ذخیرهٔ مجوزها</button>
         {draft.revision&&<button type="button" className="cc-button" disabled={busy} onClick={()=>void save([])}>لغو دسترسی</button>}
         <button type="button" className="cc-button" disabled={busy} onClick={()=>setDraft(undefined)}>انصراف</button></div>

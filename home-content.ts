@@ -1,3 +1,4 @@
+import {notesPath, notesEntry, notesSiteNotice} from './portal/notes';
 import { homeFieldKeys, homeFields, homeFieldLimit, homeLink, homeSectionPlaces, homeServiceFields, homeServiceLimits, homeServices, longHomeField, maxHomeSections, maxHomeServices, readHomeSections, readHomeServices, type HomeContent, type HomeSection, type HomeService } from './portal/home-fields';
 const endpoint = '/api/account?siteContent=1';
 const edit = document.querySelector<HTMLButtonElement>('#edit-home')!;
@@ -45,7 +46,8 @@ function renderCards(services: HomeService[]) {
     text.textContent = service.text;
     const link = document.createElement('a');
     const href = homeLink(service.href);
-    if (href) link.href = href;
+    if (href === notesPath && service.text === homeServices({}).find(item=>item.href===notesPath)?.text) text.textContent = notesSiteNotice;
+    if (href) link.href = href === notesPath ? notesEntry : href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     const label = document.createElement('span');

@@ -5,7 +5,8 @@ import { portal } from '../portal/client/utils/portal';
 import { liveCodeContactUrl, liveCodeLabel, liveCodeOffline, liveCodeOnline, liveCodeUrl } from '../portal/live-code';
 import {andazPath, andazTitle} from '../portal/andaz-courses';
 import {talentPath, talentTitle} from '../portal/talent/catalog';
-import {notesLabel, notesPath, notesSiteNotice} from '../portal/notes';
+import {notesLabel, notesBot, notesSiteNotice} from '../portal/notes';
+import {reportServiceAccess} from '../portal/service-access';
 import { uniLudoBot, uniLudoLabel, uniLudoTelegramOnly } from '../portal/uniludo/service';
 import { botReset, botSignup } from '../portal/client/utils/entry';
 import { loadPanelProfile, redeemSiteTicket, restoreFromSolver, takeSiteTicket } from '../portal/client/utils/site-session';
@@ -23,7 +24,7 @@ const liveCodePopupNotice = 'برای باز کردن اجرای زنده کد �
 const destination = new URLSearchParams(location.search).get('next');
 const quizManagement = new URLSearchParams(location.search).get('quizzes') === 'manage';
 const returnToService = quizManagement ? '/management/?view=quizzes'
-  : destination === 'talent' ? talentPath : destination === 'notes' ? notesPath : null;
+  : destination === 'talent' ? talentPath : null;
 const input = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2';
 
 function Panel() {
@@ -67,6 +68,7 @@ function Panel() {
     setCanManageQuizzes(false);
     setControlCenterAccount(undefined);
     if (!account) return;
+    if (destination === 'notes') setAlert(notesSiteNotice);
     const controller = new AbortController();
     void fetch('/api/account?siteManagement=1&scope=access', { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
@@ -144,11 +146,12 @@ function Panel() {
         {alert === liveCodePopupNotice && <> <a href={liveCodeUrl} target="_blank" rel="noopener noreferrer">{liveCodeLabel} ↗</a></>}
         {alert === liveCodeOffline && <> برای فعال‌سازی این بخش با <a href={liveCodeContactUrl}>مدیر</a> هماهنگ کنید.</>}
         {alert === uniLudoTelegramOnly && <><br /><a href={uniLudoBot} target="_blank" rel="noopener noreferrer">باز کردن ربات تلگرام ↗</a></>}
-        {alert === notesSiteNotice && <><br /><a href={notesPath} target="_blank" rel="noopener noreferrer">ورود به جزوه‌خونه ↗</a></>}
+        {account && alert === notesSiteNotice && <><br /><a className="button primary notes-entry" href={notesBot}
+          target="_blank" rel="noopener noreferrer" onClick={()=>reportServiceAccess('notes')}>ورود به ربات جزوه‌خونه ↗</a></>}
       </p><button type="button" aria-label="بستن اعلان" onClick={() => setAlert('')}>×</button>
     </div>}
     <main className="account-ui text-slate-900">
-      {account ? <AccountPanel account={account} showQuizSamples={canManage || isOwner} onLogout={() => { sessionStorage.setItem('ieaum-logged-out', '1'); setAccount(null); }} />
+      {account ? <AccountPanel account={account} showQuizSamples={canManage || isOwner} onLogout={() => { sessionStorage.setItem('ieaum-logged-out', '1'); setAlert(''); setAccount(null); }} />
         : <section className="solver-panel mx-auto max-w-lg space-y-4 p-5 sm:p-7">
           <h1 className="service-page-title">ورود به پنل <bdi>IEAUM</bdi></h1>
           {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}

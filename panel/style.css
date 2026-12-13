@@ -16,6 +16,7 @@
 .panel-services a, .panel-services button { display: grid; place-items: center; min-block-size: 44px; text-align: center; padding: .35rem; border: 1px solid var(--line); border-radius: 9px; color: var(--white); background: var(--panel); cursor: pointer; }
 .panel-services a:hover, .panel-services button:hover { color: var(--lavender); border-color: var(--lavender); }
 .panel-alert { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0 auto 1rem; max-width: 48rem; padding: .6rem 1rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.panel-alert .notes-entry { display:inline-flex; margin-block-start:.7rem; min-height:44px; align-items:center; padding:.45rem 1rem; border-radius:9px; }
 .panel-alert button { font-size: 1.4rem; cursor: pointer; }
 @media (max-width: 460px) { .panel-services { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .panel-services h2 { grid-column: 1 / -1; font-size: 1rem; font-weight: 700; margin-block-end: .25rem; }
