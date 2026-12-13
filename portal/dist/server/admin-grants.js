@@ -3,7 +3,7 @@ import { botPermissions, sitePermissions, dynamicBrandPermission, brandManagePer
 import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern, write } from "./portal-store.js";
 import { managementOwner } from "./presence.js";
 import { telegram } from "./telegram-delivery.js";
-import { brandCatalog, brandCmsEnabled } from "./brand-content.js";
+import { brandCatalog, brandCmsEnabled, brandPermissionTree } from "./brand-content.js";
 const table = "portal_admin_grants";
 const fields = "subject,channel,permissions,revision";
 const chatPattern = /^[1-9][0-9]{0,15}$/;
@@ -93,7 +93,7 @@ async function manageAdminGrants(profile, body) {
   await limit("delegation:" + profile.id, 80);
   const channel = field(body, "channel");
   const action = field(body, "action");
-  if (action === "admins:brand-catalog") return { sections: await brandCatalog(), enabled: brandCmsEnabled() };
+  if (action === "admins:brand-catalog") return brandPermissionTree();
   if (action === "admins:search") return { rows: await searchAdminStudents(field(body, "search")) };
   if (channel !== "site" && channel !== "bot") throw new PortalError(422, "\u0646\u0648\u0639 \u062F\u0633\u062A\u0631\u0633\u06CC \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F.");
   if (action === "admins:get") {

@@ -18,19 +18,17 @@ export declare function listAdminGrants(channel: AdminChannel, page?: number): P
 }>;
 export declare function saveAdminGrant(channel: AdminChannel, subject: string, permissions: unknown, revision: unknown): Promise<AdminGrant | null>;
 export declare function manageAdminGrants(profile: Profile, body: Record<string, unknown>): Promise<{
-    rows: AdminGrant[];
-    more: boolean;
-} | {
     sections: {
         [x: string]: string;
     };
+    parents: {
+        [x: string]: string;
+    };
     enabled: boolean;
-    rows?: undefined;
-    name?: undefined;
-    grant?: undefined;
 } | {
-    sections?: undefined;
-    enabled?: undefined;
+    rows: AdminGrant[];
+    more: boolean;
+} | {
     rows: {
         id: string;
         name: string;
@@ -40,14 +38,10 @@ export declare function manageAdminGrants(profile: Profile, body: Record<string,
     name?: undefined;
     grant?: undefined;
 } | {
-    sections?: undefined;
-    enabled?: undefined;
     rows?: undefined;
     grant: AdminGrant;
     name: string | undefined;
 } | {
-    sections?: undefined;
-    enabled?: undefined;
     rows?: undefined;
     name?: undefined;
     grant: AdminGrant | null;

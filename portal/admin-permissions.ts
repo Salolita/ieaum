@@ -1,6 +1,7 @@
 export const brandManagePermission = 'brand.content' as const;
-type BrandGrant = `brand.custom-${string}` | `brand.${'article'|'source'|'image'|'card'|'color'|'part'|'link'}-custom-${string}`;
+type BrandGrant = `brand.${'article'|'source'|'image'|'card'}-base-${string}` | `brand.custom-${string}` | `brand.${'article'|'source'|'image'|'card'|'color'|'part'|'link'}-custom-${string}`;
 export const dynamicBrandPermission = (id: string): id is BrandGrant =>
+  /^brand\.(?:article|source|image|card)-base-(?!custom-)[a-z0-9][a-z0-9-]{0,62}$/.test(id) ||
   /^brand\.(?:(?:article|source|image|card|color|part|link)-)?custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 
 export const brandHubPermissions = {

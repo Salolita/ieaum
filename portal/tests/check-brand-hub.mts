@@ -144,7 +144,7 @@ try {
   const doc = 'custom-'+randomUUID();
   const snapshot = {groups:[{id:customId,title:'رسانهٔ آزمایشی'}],
     articles:[{id:leaf,group:customId,title:'مقاله',sections:[{accessId:part,title:'بند'}]}],
-    sources:[{id:doc,title:'راهنما'}]};
+    sources:[{id:doc,title:'راهنما'},{id:'master',title:'سند مادر'}]};
   const initial = await (await cms('read',owner.session)).json();
   assert.equal(initial.content,null);
   assert.equal((await cms('read',randomBytes(24).toString('base64url'))).status,401);
@@ -158,13 +158,18 @@ try {
   assert.equal((await adminAction(adminCookie,{action:'admins:brand-catalog',channel:'site'})).status,403);
   const catalog = await adminAction(ownerCookie,{action:'admins:brand-catalog',channel:'site'});
   assert.deepEqual(await catalog.json(),{enabled:true,sections:{[customRight]:'رسانهٔ آزمایشی',
-    ['brand.article-'+leaf]:'رسانهٔ آزمایشی · مقاله',['brand.part-'+part]:'مقاله · بند',['brand.source-'+doc]:'سند · راهنما'}});
+    ['brand.article-'+leaf]:'مقاله',['brand.part-'+part]:'بند',['brand.source-'+doc]:'راهنما','brand.source-base-master':'سند مادر'},
+    parents:{['brand.article-'+leaf]:customRight,['brand.part-'+part]:'brand.article-'+leaf,['brand.source-'+doc]:'brand.documents','brand.source-base-master':'brand.documents'}});
   assert.equal((await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,
     permissions:['brand.article-custom-'+randomUUID()]})).status,422);
+  assert.equal((await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,
+    permissions:['brand.source-base-missing']})).status,422);
   const saved = await adminAction(ownerCookie,{action:'admins:save',channel:'site',subject:adminId,revision:null,permissions:[customRight]});
   assert.equal(saved.status,200);
   assert.equal((await (await bridge('session',session)).json()).cmsManage,false);
   assert.deepEqual((await (await bridge('session',session)).json()).sections,[customId]);
+  await query("update public.portal_admin_grants set permissions=array['brand.source-base-master'] where subject=$1",[adminId]);
+  assert.deepEqual((await (await bridge('session',session)).json()).sections,['source-base-master']);
   await query("update public.portal_admin_grants set permissions=array[$1::text] where subject=$2",['brand.part-'+part,adminId]);
   assert.deepEqual((await (await bridge('session',session)).json()).sections,['part-'+part]);
   assert.equal((await cms('save',session,{revision:(await updated.json()).revision,content:snapshot})).status,403);
@@ -172,7 +177,21 @@ try {
   await query("update public.portal_admin_grants set permissions=array['brand.content'] where subject=$1",[adminId]);
   assert.equal((await (await bridge('session',session)).json()).cmsManage,true);
   const revision = (await (await cms('read',session)).json()).revision;
-  const removed = await cms('save',session,{revision,content:{groups:[]}});
+  // Simulate older published content without permission keys, then reorder in the CMS.
+  const legacy={...snapshot,colors:[{name:'بنفش'}],articles:[{...snapshot.articles[0],sections:[{title:'اول'},{title:'دوم'}]}]};
+  assert.equal((await cms('save',session,{revision,content:legacy})).status,200);
+  const old = await (await cms('read',session)).json();
+  const firstKey = 'brand.part-'+old.content.articles[0].sections[0].accessId;
+  const oldTree = await (await adminAction(ownerCookie,{action:'admins:brand-catalog',channel:'site'})).json();
+  assert.equal(oldTree.sections[firstKey],'اول');
+  assert.equal(oldTree.parents[firstKey],'brand.article-'+leaf);
+  assert.equal(oldTree.parents['brand.color-'+old.content.colors[0].accessId],'brand.palette');
+  old.content.articles[0].sections.reverse();
+  const edited = await cms('save',session,old);
+  assert.equal(edited.status,200);
+  const reordered = await (await adminAction(ownerCookie,{action:'admins:brand-catalog',channel:'site'})).json();
+  assert.equal(reordered.sections[firstKey],'اول');
+  const removed = await cms('save',session,{revision:(await edited.json()).revision,content:{groups:[]}});
   assert.equal(removed.status,200);
   assert.equal((await cms('save',owner.session,{revision:(await removed.json()).revision,content:snapshot})).status,422);
   await query("update public.portal_admin_grants set permissions=array[$1::text] where subject=$2",[customRight,adminId]);

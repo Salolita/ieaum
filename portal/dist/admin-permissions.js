@@ -1,5 +1,5 @@
 const brandManagePermission = "brand.content";
-const dynamicBrandPermission = (id) => /^brand\.(?:(?:article|source|image|card|color|part|link)-)?custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
+const dynamicBrandPermission = (id) => /^brand\.(?:article|source|image|card)-base-(?!custom-)[a-z0-9][a-z0-9-]{0,62}$/.test(id) || /^brand\.(?:(?:article|source|image|card|color|part|link)-)?custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 const brandHubPermissions = {
   "brand.essence": "\u0647\u0633\u062A\u0647\u0654 \u0647\u0648\u06CC\u062A",
   "brand.ecosystem": "\u0645\u0639\u0645\u0627\u0631\u06CC \u0627\u06A9\u0648\u0633\u06CC\u0633\u062A\u0645",

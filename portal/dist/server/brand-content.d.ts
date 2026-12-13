@@ -7,7 +7,12 @@ type Asset = {
     type: string;
     bytes: string;
 };
-export declare function brandCatalog(includeLegacyItems?: boolean): Promise<Catalog>;
+export declare function brandPermissionTree(): Promise<{
+    sections: Catalog;
+    parents: Catalog;
+    enabled: boolean;
+}>;
+export declare function brandCatalog(requested?: readonly string[]): Promise<Catalog>;
 export declare function brandCmsAction(action: string, body: Record<string, unknown>, profile: Profile, manage: boolean): Promise<Pick<Asset, "id" | "type"> | {
     revision: string;
     content: Record<string, unknown> | null;

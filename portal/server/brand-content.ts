@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {brandHubPermissions, dynamicBrandPermission} from '../admin-permissions.js';
 import { field, limit, PortalError, query, uuidPattern, write, type Profile } from './portal-store.js';
 
@@ -11,17 +11,54 @@ type Catalog = Record<string, string>;
 type Published = { revision: string; catalog: Catalog; retired: string[]; content: Record<string, unknown> | null };
 type Asset = { id: string; filename: string; type: string; bytes: string };
 
-export async function brandCatalog(includeLegacyItems=true): Promise<Catalog> {
-  if (!brandCmsEnabled()) return {};
-  const [record] = await query<Pick<Published,'catalog'|'revision'>[]>(contentTable, { ...published, select:'catalog,revision', limit:'1' });
-  if (!includeLegacyItems || !record || Object.hasOwn(record.catalog,'brand.gallery')) return record?.catalog ?? {};
-  // Derive permissions for content published before item-level grants existed.
-  const [legacy] = await query<Pick<Published,'content'>[]>(contentTable,{...published,select:'content',revision:'eq.'+record.revision,limit:'1'});
-  if (!legacy) throw new PortalError(409,'محتوا هم‌زمان تغییر کرد. فهرست مجوزها را دوباره دریافت کنید.');
-  return legacy.content ? catalogFor(legacy.content) : record.catalog;
+// Before per-item grants, headings and colors had no IDs. Derive IDs only for
+// that published revision. The CMS carries them forward on the next save, so
+// reordering content does not transfer a grant to a different item.
+function withAccessIds(record:Pick<Published,'revision'|'content'>) {
+  const snapshot = record.content;
+  if (!snapshot) return null;
+  const key = (scope:string, index:number) => {
+    const hash = createHash('sha256').update(JSON.stringify([record.revision,scope,index])).digest('hex');
+    return 'custom-'+[hash.slice(0,8),hash.slice(8,12),hash.slice(12,16),hash.slice(16,20),hash.slice(20,32)].join('-');
+  };
+  if (Array.isArray(snapshot.colors)) {
+    for (const [index,color] of snapshot.colors.entries()) color.accessId ??= key('palette',index);
+  }
+  if (Array.isArray(snapshot.articles)) {
+    for (const article of snapshot.articles) {
+      if (!Array.isArray(article.sections)) continue;
+      for (const [index,part] of article.sections.entries()) part.accessId ??= key('article:'+article.id,index);
+    }
+  }
+  return snapshot;
 }
 
-function catalogFor(snapshot: Record<string, unknown>): Catalog {
+// Build the editor and its parent references from the same published revision.
+export async function brandPermissionTree() {
+  const parents: Catalog = {};
+  if (!brandCmsEnabled()) return {sections:{},parents,enabled:false};
+  const [record] = await query<Pick<Published,'content'|'catalog'|'revision'>[]>(contentTable, {
+    ...published, select:'content,catalog,revision', limit:'1',
+  });
+  if (!record) throw new PortalError(503,'فهرست مجوزهای برند‌هاب در دسترس نیست.');
+  const snapshot = withAccessIds(record);
+  return {sections:snapshot ? catalogFor(snapshot, parents) : record.catalog, parents, enabled:true};
+}
+
+export async function brandCatalog(requested?: readonly string[]): Promise<Catalog> {
+  if (!brandCmsEnabled()) return {};
+  if (!requested) return (await brandPermissionTree()).sections;
+  // Normal session checks only need the small published index. Older publications
+  // have no entries for built-in files, so resolve missing items against the snapshot.
+  const [record] = await query<Pick<Published,'catalog'>[]>(contentTable, { ...published, select:'catalog', limit:'1' });
+  const catalog = record?.catalog ?? {};
+  if (requested.some(id=>dynamicBrandPermission(id)&&!Object.hasOwn(catalog,id))) {
+    return (await brandPermissionTree()).sections;
+  }
+  return catalog;
+}
+
+function catalogFor(snapshot: Record<string, unknown>, parents:Catalog = {}): Catalog {
   if (!Array.isArray(snapshot.groups) || snapshot.groups.length > 32) {
     throw new PortalError(422, 'تعداد بخش‌های برندهاب بیش از ظرفیت است.');
   }
@@ -39,19 +76,24 @@ function catalogFor(snapshot: Record<string, unknown>): Catalog {
     const label = display?.[id] ?? titles.get(id);
     if (typeof label==='string' && label.trim()) pairs.push([right,label.trim()]);
   }
-  function add(kind:string, id:unknown, label:string) {
-    const key = 'brand.'+kind+'-'+id;
-    if (dynamicBrandPermission(key)) pairs.push([key,label]);
+  function add(kind:string, id:unknown, label:string, parent:string) {
+    if (typeof id!=='string') return;
+    const key = 'brand.'+kind+'-'+(id.startsWith('custom-') ? id : 'base-'+id);
+    if (!dynamicBrandPermission(key)) return;
+    pairs.push([key,label]);
+    parents[key] = parent;
+    return key;
   }
-  for (const [key,kind,label] of [['articles','article','مقاله'],['sources','source','سند'],['gallery','image','تصویر'],
-    ['dimensions','card','کارت'],['colors','color','رنگ'],['links','link','پیوند']]) {
+  for (const [key,kind,parent] of [['articles','article',''],['sources','source','documents'],['gallery','image','gallery'],
+      ['dimensions','card','ecosystem'],['colors','color','palette'],['links','link','links']]) {
     const rows = key==='links'?display?.links:snapshot[key];
     if (!Array.isArray(rows)) continue;
     for (const item of rows) {
-      const prefix = kind==='article' ? (titles.get(item.group) ?? label) : label;
-      add(kind,item.id??item.accessId,prefix+' · '+(item.title??item.label??item.name));
-      if (kind==='article' && Array.isArray(item.sections)) {
-        for (const part of item.sections) add('part',part.accessId,item.title+' · '+part.title);
+      const section = kind==='article' ? item.group :
+        kind==='link' && item.section && item.section!=='individual' ? item.section : parent;
+      const right = add(kind,item.id??item.accessId,item.title??item.label??item.name,'brand.'+section);
+      if (right && kind==='article' && Array.isArray(item.sections)) {
+        for (const part of item.sections) add('part',part.accessId,part.title,right);
       }
     }
   }
@@ -74,7 +116,7 @@ export async function brandCmsAction(action: string, body: Record<string, unknow
   if (action === 'cms:read') {
     const [record] = await query<Published[]>(contentTable, { ...published, select:'revision,content', limit:'1' });
     if (!record) throw new PortalError(503,'مخزن محتوای برندهاب در دسترس نیست.');
-    return {revision:record.revision,content:record.content};
+    return {revision:record.revision,content:withAccessIds(record)};
   }
   if (action === 'cms:save') {
     await limit('brand-hub-cms:save:' + profile.id,40);
@@ -89,7 +131,8 @@ export async function brandCmsAction(action: string, body: Record<string, unknow
     const [previous] = await query<Published[]>(contentTable,{...published,select:'catalog,retired,content',revision:'eq.'+revision,limit:'1'});
     if (!previous) throw new PortalError(409,'محتوا هم‌زمان تغییر کرد. نسخهٔ تازه را دوباره باز کنید.');
     if (previous.retired.some(id=>Object.hasOwn(catalog,id))) throw new PortalError(422,'شناسهٔ یک بخش حذف‌شده دوباره قابل استفاده نیست.');
-    const previousCatalog = previous.content ? catalogFor(previous.content) : previous.catalog;
+    const priorSnapshot = withAccessIds({...previous,revision});
+    const previousCatalog = priorSnapshot ? catalogFor(priorSnapshot) : previous.catalog;
     const retired = [...previous.retired,...Object.keys(previousCatalog).filter(id=>dynamicBrandPermission(id)&&!Object.hasOwn(catalog,id))];
     const [saved] = await write<Pick<Published,'revision'>[]>(contentTable,'PATCH',{
       revision:randomUUID(), content, catalog, retired,

@@ -44,7 +44,7 @@ async function access(profile, owner, grants) {
   const available = brandCmsEnabled();
   const manage = available && (owner || profile.role === "student" && grants.includes(brandManagePermission));
   const needsItems = !owner && !manage && grants.some((id) => dynamicBrandPermission(id) && !id.startsWith("brand.custom-"));
-  const dynamic = available && (owner || manage || grants.some(dynamicBrandPermission)) ? Object.keys(await brandCatalog(needsItems).catch(() => ({}))).filter(dynamicBrandPermission) : [];
+  const dynamic = available && (owner || manage || grants.some(dynamicBrandPermission)) ? Object.keys(await brandCatalog(needsItems ? grants : []).catch(() => ({}))).filter(dynamicBrandPermission) : [];
   const allowed = owner || manage ? [...brandHubSections(Object.keys(brandHubPermissions)), ...dynamic.filter((id) => id.startsWith("brand.custom-") || id.startsWith("brand.link-")).map((id) => id.slice(6))] : profile.role === "student" ? [...brandHubSections(grants), ...dynamic.filter((id) => grants.includes(id)).map((id) => id.slice(6))] : [];
   return { allowed, manage, available };
 }

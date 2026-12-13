@@ -4,7 +4,7 @@ import { field, limit, PortalError, query, studentNumber, supabase, uuidPattern,
 import { managementOwner } from './presence.js';
 
 import { telegram } from './telegram-delivery.js';
-import { brandCatalog, brandCmsEnabled } from './brand-content.js';
+import { brandCatalog, brandCmsEnabled, brandPermissionTree } from './brand-content.js';
 
 const table = 'portal_admin_grants';
 const fields = 'subject,channel,permissions,revision';
@@ -107,7 +107,7 @@ export async function manageAdminGrants(profile:Profile, body:Record<string,unkn
   await limit('delegation:'+profile.id,80);
   const channel=field(body,'channel');
   const action=field(body,'action');
-  if (action==='admins:brand-catalog') return {sections:await brandCatalog(),enabled:brandCmsEnabled()};
+  if (action==='admins:brand-catalog') return brandPermissionTree();
   if (action==='admins:search') return {rows:await searchAdminStudents(field(body,'search'))};
   if (channel!=='site'&&channel!=='bot') throw new PortalError(422,'نوع دسترسی را انتخاب کنید.');
   if (action==='admins:get') {

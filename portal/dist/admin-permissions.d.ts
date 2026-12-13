@@ -1,5 +1,5 @@
 export declare const brandManagePermission: 'brand.content';
-type BrandGrant = `brand.custom-${string}` | `brand.${'article' | 'source' | 'image' | 'card' | 'color' | 'part' | 'link'}-custom-${string}`;
+type BrandGrant = `brand.${'article' | 'source' | 'image' | 'card'}-base-${string}` | `brand.custom-${string}` | `brand.${'article' | 'source' | 'image' | 'card' | 'color' | 'part' | 'link'}-custom-${string}`;
 export declare const dynamicBrandPermission: (id: string) => id is BrandGrant;
 export declare const brandHubPermissions: {
     readonly 'brand.essence': 'هستهٔ هویت';
