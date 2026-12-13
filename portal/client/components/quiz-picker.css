@@ -1,4 +1,7 @@
 .quiz-form, .quiz-picker { display:grid; gap:.9rem; min-inline-size:0; }
+.account-ui .account-quiz-nav.quiz-staff-nav { gap:1rem; margin-block-end:1.25rem; }
+.account-ui .quiz-roster > .quiz-form { gap:1rem; margin-block-end:1rem; }
+.account-ui .quiz-roster > :is(.account-quiz-heading,.quiz-section-feedback) { margin-block-end:1rem; }
 .quiz-section-spaced > :is(.account-quiz-heading, .quiz-section-feedback) { margin-block-end:.65rem; }
 .quiz-field { display:grid; min-inline-size:0; gap:.4rem; line-height:1.55; overflow-wrap:normal; }
 .quiz-field > small, .quiz-field > span > small { opacity:.85; }

@@ -33,8 +33,8 @@ type Group = {id: string; name: string};
 type GroupDraft = {id?: string; name: string; names: string[]};
 const blankQuestion = (type?: QuizQuestion['type']): QuizQuestion => ({ prompt: '', options: [], type });
 
-export function QuizPanel({ role, management = false, showSamples = false, canCreate = true, canEdit = true, request = accountRequest }: {
-  role: 'student' | 'teacher'; management?: boolean; showSamples?: boolean; canCreate?: boolean; canEdit?: boolean; request?: typeof accountRequest;
+export function QuizPanel({ role, separateGroups = false, groupsOnly = false, management = false, showSamples = false, canCreate = true, canEdit = true, request = accountRequest }: {
+  role: 'student' | 'teacher'; management?: boolean; separateGroups?: boolean; groupsOnly?: boolean; showSamples?: boolean; canCreate?: boolean; canEdit?: boolean; request?: typeof accountRequest;
 }) {
   const portal = <T,>(data: Record<string, unknown>) => request<T>(management ? { ...data, management: true } : data);
   const selectedQuiz = useRef<string | undefined>(undefined);
@@ -52,8 +52,11 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
   const [title, setTitle] = useState('');
   const [editing, setEditing] = useState<Quiz | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [view, setView] = useState<'quizzes' | 'students' | 'grades' | 'groups' | 'report'>(()=>
+  const [tab, setView] = useState<'quizzes' | 'students' | 'grades' | 'groups' | 'report'>(()=>
     role === 'student' && new URLSearchParams(location.search).get('report') === '1' ? 'report' : 'quizzes');
+  const view = groupsOnly ? 'groups' : tab;
+  const [studentFilter,setStudentFilter] = useState('');
+  const loadSequence = useRef(0);
   const [foundStudents, setFoundStudents] = useState<Student[]>();
   const [audience, setAudience] = useState('');
   const [groups, setGroups] = useState<Group[]>();
@@ -81,10 +84,13 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
 
   useEffect(() => { if (!management) return trackServiceTime('quizzes'); }, [management]);
 
-  async function load(offset = quizOffset): Promise<void> {
+  async function load(offset = quizOffset, student = studentFilter): Promise<void> {
+    const sequence = ++loadSequence.current;
     const data = await portal<{ quizzes: Quiz[]; results: (Score & { quiz_id: string })[]; courseName?: string; serverNow?: number; more?: boolean }>(
-      { action: 'quiz:list', ...(management ? { offset } : {}), ...(linkedQuiz ? {quiz:linkedQuiz} : {}) });
-    if (management && offset && !data.quizzes.length) return load(Math.max(0, offset - 50));
+      { action: 'quiz:list', ...(management ? { offset, audienceStudent:student } : {}), ...(linkedQuiz ? {quiz:linkedQuiz} : {}) });
+    if (sequence !== loadSequence.current) return;
+    if (management && offset && !data.quizzes.length) return load(Math.max(0, offset - 50),student);
+    setStudentFilter(student);
     setQuizOffset(offset);
     setMoreQuizzes(Boolean(data.more));
     setQuizzes(data.quizzes);
@@ -146,6 +152,19 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
     setBusy(true);
     try { await action(); } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
+  }
+
+  useEffect(() => { setNotice(''); setError(''); }, [view]);
+
+  function filterQuizzes(student:string) {
+    if (busy || generating) return;
+    if (editing && !confirm('از ویرایش فعلی بدون ذخیره خارج شوید؟')) return;
+    void perform(async () => {
+      await load(0,student);
+      if (editing) resetEditor();
+      setReview(undefined);
+      setView('quizzes');
+    });
   }
 
   function openReview(id:string, mode:'results'|'grading') {
@@ -320,17 +339,17 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
         </div>
       </form>
     </details>;
-  return <section className={view === 'groups' || view === 'report' ? 'space-y-4 quiz-section-spaced' : 'space-y-4'} aria-labelledby="quiz-heading">
-    <nav aria-label="بخش‌های پنل" className="account-quiz-nav flex flex-wrap gap-2">
+  return <section className={view === 'students' ? 'space-y-4 quiz-section-spaced quiz-roster' : view === 'groups' || view === 'report' ? 'space-y-4 quiz-section-spaced' : 'space-y-4'} aria-labelledby="quiz-heading">
+    {!groupsOnly && <nav aria-label="بخش‌های پنل" className={'account-quiz-nav flex flex-wrap gap-2'+(role==='teacher'?' quiz-staff-nav':'')}>
       <button type="button" className={button} aria-pressed={view === 'quizzes'} onClick={() => setView('quizzes')}>آزمون‌ها</button>
       {role === 'teacher'
         ? <>
           <button type="button" className={button} aria-pressed={view === 'students'} onClick={() => setView('students')}>دانشجویان</button>
-          <button type="button" className={button} aria-pressed={view === 'groups'} onClick={() => setView('groups')}>گروه‌های دانشجویی</button>
+          {!separateGroups && <button type="button" className={button} aria-pressed={view === 'groups'} onClick={() => setView('groups')}>گروه‌های دانشجویی</button>}
         </>
         : <><button type="button" className={button} aria-pressed={view === 'grades'} onClick={() => setView('grades')}>نمره‌های من</button>
           <button type="button" className={button} aria-pressed={view === 'report'} onClick={() => setView('report')}>کارنامه آزمون‌های من</button></>}
-    </nav>
+    </nav>}
     <h2 id="quiz-heading" className="account-quiz-heading text-lg font-bold">{view === 'groups' ? 'گروه‌های دانشجویی' : view === 'students' ? 'دانشجویان آزمون‌های من' : view === 'report' ? 'کارنامه آزمون‌های من' : view === 'grades' ? 'نمره‌های من' : 'آزمون‌ها'}</h2>
     {error && <p role="alert" className="quiz-section-feedback text-rose-700">{error}</p>}
     {notice && <p role="status" className="quiz-section-feedback rounded-lg bg-emerald-50 p-3 text-emerald-700">{notice}</p>}
@@ -365,7 +384,7 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
       </form>}
     </div>}
     {view === 'students' && role === 'teacher' && <>
-      <form className="space-y-2" onSubmit={(event) => {
+      <form className="quiz-form" onSubmit={(event) => {
         event.preventDefault();
         const search = new FormData(event.currentTarget).get('search');
         setFoundStudents(undefined);
@@ -375,15 +394,16 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
         <button className={button} disabled={busy}>یافتن دانشجو</button>
       </form>
       {foundStudents?.length === 0 && <p>دانشجوی فعالی با این مشخصات پیدا نشد.</p>}
-      {foundStudents?.map(student => <div key={student.username} className="rounded-lg bg-slate-50 p-3">
+      {foundStudents?.map(student => <div key={student.username} className="quiz-form rounded-lg bg-slate-50 p-3">
         <p>{student.first_name} {student.last_name} · <bdi>{student.username}</bdi>{student.student_number && <> · <bdi>{student.student_number}</bdi></>}</p>
-        <button type="button" className={button} onClick={() => {
+        {management && <button type="button" className={button} disabled={busy || generating} onClick={()=>filterQuizzes(student.username)}>مشاهدهٔ آزمون‌های دانشجو</button>}
+        {(canCreate || editing) && <button type="button" className={button} onClick={() => {
           setAudience((value) => [...new Set([...value.split(/[\s,،]+/).filter(Boolean), student.username])].join(', '));
           setView('quizzes'); setEditorOpen(true);
-        }}>{editing ? 'افزودن به پیش‌نویس در حال ویرایش' : 'افزودن به آزمون جدید'}</button>
+        }}>{editing ? 'افزودن به پیش‌نویس در حال ویرایش' : 'افزودن به آزمون جدید'}</button>}
       </div>)}
       {enrolled.length ? <ul className="space-y-2">{enrolled.map((name) => <li className="rounded-lg bg-slate-50 p-3" key={name}>
-        <bdi>{name}</bdi> · {quizzes.filter((quiz) => quiz.audience?.includes(name)).map((quiz) => quiz.title).join('، ')}
+        {management ? <button type="button" className={button} disabled={busy || generating} onClick={()=>filterQuizzes(name)}>آزمون‌های <bdi>{name}</bdi></button> : <bdi>{name}</bdi>} · {quizzes.filter((quiz) => quiz.audience?.includes(name)).map((quiz) => quiz.title).join('، ')}
       </li>)}</ul> : <p className="text-slate-600">هنوز دانشجویی به آزمون‌های شما اضافه نشده است.</p>}
     </>}
     {view === 'grades' && role === 'student' && (graded.length ? <ul className="space-y-2">{graded.map((quiz) =>
@@ -394,11 +414,16 @@ export function QuizPanel({ role, management = false, showSamples = false, canCr
       <QuizStudentReport key={quiz.id} id={quiz.id} title={quiz.title} score={scoreText(scores[quiz.id],quiz)} request={portal}
         closed={Boolean(quiz.deadline_at&&Date.parse(quiz.deadline_at)<=now)} expiresAt={quiz.reviewExpiresAt}/>)}</div>
       : <p>هنوز آزمونی پاسخ نداده‌اید.</p>)}
+    {management && studentFilter && (view === 'students' || view === 'quizzes') && <div className="quiz-group">
+      <strong>آزمون‌های <bdi>{studentFilter}</bdi></strong>
+      <button type="button" className={button} disabled={busy || generating} onClick={()=>filterQuizzes('')}>نمایش همهٔ آزمون‌ها</button>
+    </div>}
     {!editing && editor}
     {view === 'quizzes' && quizzes.length === 0 && <p className="text-slate-600">آزمونی برای نمایش وجود ندارد.</p>}
     {view === 'quizzes' && quizzes.map((quiz) => <article key={quiz.id} id={'quiz-' + quiz.id} tabIndex={linkedQuiz === quiz.id ? -1 : undefined}
       className="quiz-card space-y-3 rounded-xl border border-slate-200 p-4">
       <h3 className="font-bold">{quiz.title}</h3>
+      {management && studentFilter && editing?.id===quiz.id && <p className="text-sm">تغییر این آزمون برای همهٔ دانشجویان آن اعمال می‌شود.</p>}
       {management && quiz.portal_profiles && <p>سازنده: {quiz.portal_profiles.first_name} {quiz.portal_profiles.last_name}</p>}
       {(quiz.course_name || quiz.deadline_at || quiz.duration_minutes) && <p className="text-sm">
         {[quiz.course_name, quiz.deadline_at && `مهلت تا ${formatQuizTime(new Date(Date.parse(quiz.deadline_at) - 1000).toISOString())} به وقت تهران`,

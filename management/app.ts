@@ -20,9 +20,9 @@ const quizzes = document.querySelector<HTMLElement>('#management-quizzes')!;
 const andaz = document.querySelector<HTMLElement>('#management-andaz')!;
 const login = document.querySelector<HTMLAnchorElement>('#management-login')!;
 const managementView = (value: string | null | undefined) =>
-  value === 'report' || value === 'quizzes' || value === 'andaz' ? value : 'rooms';
+  value === 'report' || value === 'quizzes' || value === 'groups' || value === 'andaz' ? value : 'rooms';
 let view = managementView(new URLSearchParams(location.search).get('view'));
-let quizzesMounted = false;
+let renderQuizzes: ((groups: boolean) => void) | undefined;
 let canEditRooms = false;
 let showQuizSamples = false;
 let andazMounted = false;
@@ -125,8 +125,9 @@ async function load() {
   const scope = view;
   status.textContent = 'در حال بارگذاری…';
   buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === scope)));
-  records.hidden = scope === 'quizzes' || scope === 'andaz';
-  quizzes.hidden = scope !== 'quizzes';
+  const quizPanel = scope === 'quizzes' || scope === 'groups';
+  records.hidden = quizPanel || scope === 'andaz';
+  quizzes.hidden = !quizPanel;
   andaz.hidden = scope !== 'andaz';
   if (scope === 'andaz') {
     if (!andazMounted) {
@@ -136,14 +137,14 @@ async function load() {
     status.textContent = '';
     return;
   }
-  if (scope === 'quizzes') {
+  if (quizPanel) {
     try {
-      if (!quizzesMounted) {
+      if (!renderQuizzes) {
         const { mountQuizManagement } = await import('./quizzes');
         if (serial !== latest) return;
-        mountQuizManagement(quizzes, showQuizSamples);
-        quizzesMounted = true;
+        renderQuizzes = mountQuizManagement(quizzes, showQuizSamples);
       }
+      renderQuizzes(scope === 'groups');
       status.textContent = '';
     } catch (failure) { if (serial === latest) error(failure); }
     return;
@@ -179,12 +180,12 @@ next.addEventListener('click', () => { page++; void load(); });
 void request<{ canManage: boolean; canManageQuizzes: boolean; sections?:string[] }>('&scope=access').then((result) => {
   const grants=result.sections??[];
   canEditRooms=result.canManage || grants.includes('legacy.rooms.edit');
-  const permitted = (next:string) => result.canManage || (next==='quizzes'
+  const permitted = (next:string) => result.canManage || (next==='quizzes'||next==='groups'
     ? result.canManageQuizzes : next==='rooms' ? canEditRooms || grants.includes('legacy.rooms') : grants.includes('legacy.'+next));
   const first=buttons.find(button=>permitted(managementView(button.dataset.view)));
   if (!first) {
     status.textContent = 'این بخش مخصوص مدیر IEAUM است.';
-    if (view === 'quizzes') login.href = '/panel/?quizzes=manage';
+    if (view === 'quizzes' || view === 'groups') login.href = '/panel/?quizzes=manage';
     login.hidden = false;
     return;
   }
